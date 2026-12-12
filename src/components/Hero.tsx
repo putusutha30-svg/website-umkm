@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, Droplets, MessageCircle } from 'lucide-react';
 import { HERO_IMAGE, type ProductCategory } from '../data/products';
+import { Scroll3DReveal, Scroll3DStage } from './Scroll3D';
 import { Tilt3DCard } from './Tilt3DCard';
 
 interface HeroProps {
@@ -96,65 +97,73 @@ export const Hero: React.FC<HeroProps> = ({ onSelectCategory, onOpenCart }) => {
 
           {/* 3D Interactive Visual Showcase Column */}
           <div className="lg:col-span-7">
-            <Tilt3DCard
-              maxTilt={5}
-              className="h-full min-h-[300px] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-[#F5F6F8] shadow-sm sm:min-h-[380px] lg:min-h-[440px]"
+            <Scroll3DStage
+              maxRotateX={6}
+              maxRotateY={2.5}
+              parallaxY={16}
+              className="h-full"
             >
-              {!imgError ? (
-                <img
-                  src={HERO_IMAGE}
-                  alt="Koleksi air mineral galon dan botol kemasan higienis Tirta Murni"
-                  referrerPolicy="no-referrer"
-                  onError={() => setImgError(true)}
-                  className="h-full w-full object-cover"
+              <Tilt3DCard
+                maxTilt={5}
+                className="h-full min-h-[300px] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-[#F5F6F8] shadow-sm sm:min-h-[380px] lg:min-h-[440px]"
+              >
+                {!imgError ? (
+                  <img
+                    src={HERO_IMAGE}
+                    alt="Koleksi air mineral galon dan botol kemasan higienis Tirta Murni"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgError(true)}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] p-8 text-center">
+                    <Droplets className="h-12 w-12 text-[#C8102E]" aria-hidden="true" />
+                    <p className="mt-3 font-display text-lg font-bold text-[#14171A]">
+                      Tirta Murni
+                    </p>
+                    <p className="mt-1 text-sm text-[#525C66]">
+                      Air Mineral Galon, Botol Dus &amp; Gas Elpiji 3 kg
+                    </p>
+                  </div>
+                )}
+
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
                 />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] p-8 text-center">
-                  <Droplets className="h-12 w-12 text-[#C8102E]" aria-hidden="true" />
-                  <p className="mt-3 font-display text-lg font-bold text-[#14171A]">
-                    Tirta Murni
-                  </p>
-                  <p className="mt-1 text-sm text-[#525C66]">
-                    Air Mineral Galon, Botol Dus &amp; Gas Elpiji 3 kg
-                  </p>
-                </div>
-              )}
 
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent"
-              />
-
-              <div className="translate-z-md absolute inset-x-5 bottom-5 flex flex-wrap items-end justify-between gap-4 sm:inset-x-7 sm:bottom-7">
-                <div className="text-white">
-                  <p className="text-xs font-medium text-white/85">
-                    Stok Harian Terjaga
-                  </p>
-                  <p className="font-display mt-0.5 text-lg font-bold tracking-tight sm:text-xl">
-                    AQUA · Le Minerale · Vit · CLEO · Gas 3 kg
-                  </p>
+                <div className="translate-z-md absolute inset-x-5 bottom-5 flex flex-wrap items-end justify-between gap-4 sm:inset-x-7 sm:bottom-7">
+                  <div className="text-white">
+                    <p className="text-xs font-medium text-white/85">
+                      Stok Harian Terjaga
+                    </p>
+                    <p className="font-display mt-0.5 text-lg font-bold tracking-tight sm:text-xl">
+                      AQUA · Le Minerale · Vit · CLEO · Gas 3 kg
+                    </p>
+                  </div>
                 </div>
-              </div>
-            </Tilt3DCard>
+              </Tilt3DCard>
+            </Scroll3DStage>
           </div>
         </div>
 
         {/* Full-Width 4-Column Quick Category Strip */}
         <div className="mt-10 grid grid-cols-1 gap-3 border-t border-[#E4E7EC] pt-8 sm:grid-cols-2 lg:grid-cols-4">
-          {CATEGORY_STRIP.map((item) => (
-            <button
-              key={item.category}
-              type="button"
-              onClick={() => handleStripClick(item.category)}
-              className="group flex flex-col items-start rounded-xl border border-[#E4E7EC] bg-[#F9FAFB] px-5 py-4 text-left transition-all duration-150 hover:border-[#C8102E] hover:bg-white cursor-pointer"
-            >
-              <span className="font-display text-sm font-bold text-[#14171A] group-hover:text-[#C8102E]">
-                {item.title}
-              </span>
-              <span className="tabular-nums mt-1 text-xs font-medium text-[#525C66]">
-                {item.priceNote}
-              </span>
-            </button>
+          {CATEGORY_STRIP.map((item, idx) => (
+            <Scroll3DReveal key={item.category} delayMs={idx * 45}>
+              <button
+                type="button"
+                onClick={() => handleStripClick(item.category)}
+                className="group flex w-full flex-col items-start rounded-xl border border-[#E4E7EC] bg-[#F9FAFB] px-5 py-4 text-left transition-all duration-150 hover:border-[#C8102E] hover:bg-white cursor-pointer"
+              >
+                <span className="font-display text-sm font-bold text-[#14171A] group-hover:text-[#C8102E]">
+                  {item.title}
+                </span>
+                <span className="tabular-nums mt-1 text-xs font-medium text-[#525C66]">
+                  {item.priceNote}
+                </span>
+              </button>
+            </Scroll3DReveal>
           ))}
         </div>
       </div>

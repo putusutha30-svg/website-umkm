@@ -12,6 +12,10 @@
     font-family: var(--font-body);
   }
 
+  body {
+    overflow-x: clip;
+  }
+
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
   }
@@ -33,9 +37,36 @@
   transform: translateZ(24px);
 }
 
+/* Smooth GPU-composited 3D scroll reveal (no hidden opacity=0 deadlocks) */
+.scroll-3d-reveal {
+  opacity: 0.92;
+  transform: perspective(1000px) translate3d(0, 22px, 0) rotateX(5deg) scale3d(0.985, 0.985, 1);
+  transition:
+    transform 650ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 500ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+.scroll-3d-reveal.is-in-view {
+  opacity: 1;
+  transform: perspective(1000px) translate3d(0, 0, 0) rotateX(0deg) scale3d(1, 1, 1);
+}
+
+@media (max-width: 640px) {
+  .scroll-3d-reveal {
+    transform: perspective(900px) translate3d(0, 14px, 0) rotateX(3deg) scale3d(0.99, 0.99, 1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;
+  }
+  .scroll-3d-reveal,
+  .scroll-3d-reveal.is-in-view {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
   }
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

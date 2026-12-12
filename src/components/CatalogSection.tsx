@@ -7,6 +7,7 @@ import {
   type ProductCategory,
 } from '../data/products';
 import { ProductCard } from './ProductCard';
+import { Scroll3DReveal } from './Scroll3D';
 
 interface CatalogSectionProps {
   selectedCategory: ProductCategory;
@@ -175,15 +176,16 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
         {/* 3-Column Product Grid */}
         {filteredProducts.length > 0 ? (
           <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredProducts.map((product) => (
-              <ProductCard
-                key={product.id}
-                product={product}
-                quantity={cartQuantities[product.id] ?? 0}
-                onAdd={onAddProduct}
-                onUpdateQty={onUpdateQty}
-                onQuickOrder={onQuickOrder}
-              />
+            {filteredProducts.map((product, idx) => (
+              <Scroll3DReveal key={product.id} delayMs={(idx % 3) * 55} className="h-full">
+                <ProductCard
+                  product={product}
+                  quantity={cartQuantities[product.id] ?? 0}
+                  onAdd={onAddProduct}
+                  onUpdateQty={onUpdateQty}
+                  onQuickOrder={onQuickOrder}
+                />
+              </Scroll3DReveal>
             ))}
           </div>
         ) : (
