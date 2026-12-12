@@ -51,10 +51,10 @@ export const Header: React.FC<HeaderProps> = ({ totalItems, onOpenCart }) => {
             Komitmen Kami
           </a>
           <a
-            href="#pengantaran"
+            href="#lokasi"
             className="py-1 whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-[#C8102E] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#C8102E]"
           >
-            Pengantaran
+            Lokasi
           </a>
         </nav>
 
@@ -115,11 +115,11 @@ export const Header: React.FC<HeaderProps> = ({ totalItems, onOpenCart }) => {
               Komitmen Kami
             </a>
             <a
-              href="#pengantaran"
+              href="#lokasi"
               onClick={handleNavClick}
               className="rounded-md px-3 py-2.5 text-sm font-medium text-[#14171A] hover:bg-[#F5F6F8]"
             >
-              Pengantaran
+              Lokasi &amp; Area Antar
             </a>
           </div>
         </nav>

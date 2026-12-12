@@ -1,6 +1,6 @@
 import React from 'react';
 import { MessageCircle, ShoppingBag } from 'lucide-react';
-import { Scroll3DReveal } from './Scroll3D';
+import { Scroll3DMotion } from './Scroll3D';
 
 interface FooterProps {
   totalItems: number;
@@ -12,7 +12,7 @@ export const Footer: React.FC<FooterProps> = ({ totalItems, onOpenCart }) => {
     <>
       {/* Delivery CTA Band */}
       <section id="pengantaran" className="bg-[#14171A] py-14 text-white sm:py-16">
-        <Scroll3DReveal className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+        <Scroll3DMotion preset="curtain-rise" className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col items-start justify-between gap-8 md:flex-row md:items-center">
             <div className="max-w-xl">
               <p className="text-sm font-semibold text-[#F87171]">
@@ -49,7 +49,7 @@ export const Footer: React.FC<FooterProps> = ({ totalItems, onOpenCart }) => {
               </a>
             </div>
           </div>
-        </Scroll3DReveal>
+        </Scroll3DMotion>
       </section>
 
       {/* Clean Footer */}
@@ -75,8 +75,8 @@ export const Footer: React.FC<FooterProps> = ({ totalItems, onOpenCart }) => {
             <a href="#komitmen" className="hover:text-white transition-colors">
               Komitmen Kami
             </a>
-            <a href="#pengantaran" className="hover:text-white transition-colors">
-              Pengantaran
+            <a href="#lokasi" className="hover:text-white transition-colors">
+              Lokasi
             </a>
           </div>
         </div>

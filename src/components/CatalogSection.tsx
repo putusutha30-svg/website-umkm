@@ -7,7 +7,7 @@ import {
   type ProductCategory,
 } from '../data/products';
 import { ProductCard } from './ProductCard';
-import { Scroll3DReveal } from './Scroll3D';
+import { Scroll3DMotion, type Scroll3DPreset } from './Scroll3D';
 
 interface CatalogSectionProps {
   selectedCategory: ProductCategory;
@@ -19,6 +19,12 @@ interface CatalogSectionProps {
 }
 
 type SortOption = 'default' | 'price-asc' | 'price-desc';
+
+const CARD_COLUMN_PRESETS: Scroll3DPreset[] = [
+  'card-fan-left',
+  'card-fan-center',
+  'card-fan-right',
+];
 
 export const CatalogSection: React.FC<CatalogSectionProps> = ({
   selectedCategory,
@@ -78,24 +84,26 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
     <section id="katalog" className="bg-[#F5F6F8] py-16 sm:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         {/* Section Heading */}
-        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
-          <div>
-            <p className="text-sm font-semibold text-[#C8102E]">
-              Katalog Produk Resmi
-            </p>
-            <h2 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-[#14171A] sm:text-4xl">
-              Pilihan Lengkap untuk Rumah &amp; Usaha
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#4E5863] sm:text-base">
-              Pilih air mineral galon, dus botol berbagai ukuran, air gelas, atau tabung gas
-              Elpiji 3 kg. Tambahkan ke keranjang untuk kirim pesanan langsung via WhatsApp.
-            </p>
-          </div>
+        <Scroll3DMotion preset="slide-depth">
+          <div className="flex flex-col justify-between gap-6 md:flex-row md:items-end">
+            <div>
+              <p className="text-sm font-semibold text-[#C8102E]">
+                Katalog Produk Resmi
+              </p>
+              <h2 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-[#14171A] sm:text-4xl">
+                Pilihan Lengkap untuk Rumah &amp; Usaha
+              </h2>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#4E5863] sm:text-base">
+                Pilih air mineral galon, dus botol berbagai ukuran, air gelas, atau tabung gas
+                Elpiji 3 kg. Tambahkan ke keranjang untuk kirim pesanan langsung via WhatsApp.
+              </p>
+            </div>
 
-          <div className="text-sm font-medium text-[#525C66] tabular-nums shrink-0">
-            Menampilkan {filteredProducts.length} dari {PRODUCTS.length} produk
+            <div className="text-sm font-medium text-[#525C66] tabular-nums shrink-0">
+              Menampilkan {filteredProducts.length} dari {PRODUCTS.length} produk
+            </div>
           </div>
-        </div>
+        </Scroll3DMotion>
 
         {/* Filter & Search Bar */}
         <div className="mt-8 flex flex-col gap-4 border-y border-[#E4E7EC] py-5 lg:flex-row lg:items-center lg:justify-between">
@@ -173,20 +181,29 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           </div>
         </div>
 
-        {/* 3-Column Product Grid */}
+        {/* 3-Column Product Grid with Directional 3D Fan Scroll In/Out */}
         {filteredProducts.length > 0 ? (
           <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredProducts.map((product, idx) => (
-              <Scroll3DReveal key={product.id} delayMs={(idx % 3) * 55} className="h-full">
-                <ProductCard
-                  product={product}
-                  quantity={cartQuantities[product.id] ?? 0}
-                  onAdd={onAddProduct}
-                  onUpdateQty={onUpdateQty}
-                  onQuickOrder={onQuickOrder}
-                />
-              </Scroll3DReveal>
-            ))}
+            {filteredProducts.map((product, idx) => {
+              const colPreset = CARD_COLUMN_PRESETS[idx % 3];
+              const colStagger = (idx % 3) * 0.045;
+              return (
+                <Scroll3DMotion
+                  key={product.id}
+                  preset={colPreset}
+                  stagger={colStagger}
+                  className="h-full"
+                >
+                  <ProductCard
+                    product={product}
+                    quantity={cartQuantities[product.id] ?? 0}
+                    onAdd={onAddProduct}
+                    onUpdateQty={onUpdateQty}
+                    onQuickOrder={onQuickOrder}
+                  />
+                </Scroll3DMotion>
+              );
+            })}
           </div>
         ) : (
           <div className="mt-10 rounded-xl border border-[#E4E7EC] bg-white px-6 py-12 text-center">

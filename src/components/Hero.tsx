@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowDown, Droplets, MessageCircle } from 'lucide-react';
 import { HERO_IMAGE, type ProductCategory } from '../data/products';
-import { Scroll3DReveal, Scroll3DStage } from './Scroll3D';
+import { Scroll3DMotion, type Scroll3DPreset } from './Scroll3D';
 import { Tilt3DCard } from './Tilt3DCard';
 
 interface HeroProps {
@@ -13,26 +13,31 @@ const CATEGORY_STRIP: {
   category: ProductCategory;
   title: string;
   priceNote: string;
+  preset: Scroll3DPreset;
 }[] = [
   {
     category: 'Galon & Isi Ulang',
     title: 'Galon & Isi Ulang',
     priceNote: 'Mulai Rp 6.500',
+    preset: 'card-fan-left',
   },
   {
     category: 'Botol Dus',
     title: 'Botol Kemasan Dus',
     priceNote: 'Mulai Rp 20.000',
+    preset: 'card-fan-center',
   },
   {
     category: 'Air Gelas',
     title: 'Air Mineral Gelas',
     priceNote: 'Mulai Rp 18.000',
+    preset: 'card-fan-center',
   },
   {
     category: 'Gas Elpiji',
     title: 'Gas Elpiji 3 kg',
     priceNote: 'Rp 22.000 / tabung',
+    preset: 'card-fan-right',
   },
 ];
 
@@ -55,7 +60,7 @@ export const Hero: React.FC<HeroProps> = ({ onSelectCategory, onOpenCart }) => {
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-12">
           {/* Editorial Copy Column */}
-          <div className="flex flex-col justify-center lg:col-span-5">
+          <Scroll3DMotion preset="slide-depth" className="flex flex-col justify-center lg:col-span-5">
             <p className="text-sm font-semibold text-[#C8102E]">
               Penyedia Air Mineral &amp; Gas Elpiji Tepercaya
             </p>
@@ -93,16 +98,11 @@ export const Hero: React.FC<HeroProps> = ({ onSelectCategory, onOpenCart }) => {
               <span aria-hidden="true">·</span>
               <span>Antar Cepat Rumah &amp; Usaha</span>
             </div>
-          </div>
+          </Scroll3DMotion>
 
           {/* 3D Interactive Visual Showcase Column */}
           <div className="lg:col-span-7">
-            <Scroll3DStage
-              maxRotateX={6}
-              maxRotateY={2.5}
-              parallaxY={16}
-              className="h-full"
-            >
+            <Scroll3DMotion preset="hero-fold" className="h-full">
               <Tilt3DCard
                 maxTilt={5}
                 className="h-full min-h-[300px] overflow-hidden rounded-2xl border border-[#E4E7EC] bg-[#F5F6F8] shadow-sm sm:min-h-[380px] lg:min-h-[440px]"
@@ -143,14 +143,14 @@ export const Hero: React.FC<HeroProps> = ({ onSelectCategory, onOpenCart }) => {
                   </div>
                 </div>
               </Tilt3DCard>
-            </Scroll3DStage>
+            </Scroll3DMotion>
           </div>
         </div>
 
         {/* Full-Width 4-Column Quick Category Strip */}
         <div className="mt-10 grid grid-cols-1 gap-3 border-t border-[#E4E7EC] pt-8 sm:grid-cols-2 lg:grid-cols-4">
           {CATEGORY_STRIP.map((item, idx) => (
-            <Scroll3DReveal key={item.category} delayMs={idx * 45}>
+            <Scroll3DMotion key={item.category} preset={item.preset} stagger={idx * 0.03}>
               <button
                 type="button"
                 onClick={() => handleStripClick(item.category)}
@@ -163,7 +163,7 @@ export const Hero: React.FC<HeroProps> = ({ onSelectCategory, onOpenCart }) => {
                   {item.priceNote}
                 </span>
               </button>
-            </Scroll3DReveal>
+            </Scroll3DMotion>
           ))}
         </div>
       </div>

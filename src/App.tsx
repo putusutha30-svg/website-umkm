@@ -6,6 +6,7 @@ import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { CatalogSection } from './components/CatalogSection';
 import { CommitmentSection } from './components/CommitmentSection';
+import { LocationSection } from './components/LocationSection';
 import { Footer } from './components/Footer';
 import { CartDrawer } from './components/CartDrawer';
 
@@ -91,7 +92,7 @@ export function App() {
     <div className="min-h-screen bg-white text-[#14171A]">
       <Header totalItems={totalItems} onOpenCart={() => setDrawerOpen(true)} />
 
-      <main>
+      <main className="overflow-x-clip">
         <Hero
           onSelectCategory={setSelectedCategory}
           onOpenCart={() => setDrawerOpen(true)}
@@ -107,6 +108,8 @@ export function App() {
         />
 
         <CommitmentSection />
+
+        <LocationSection onOpenCart={() => setDrawerOpen(true)} />
       </main>
 
       <Footer totalItems={totalItems} onOpenCart={() => setDrawerOpen(true)} />
