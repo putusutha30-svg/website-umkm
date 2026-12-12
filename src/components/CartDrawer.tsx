@@ -12,6 +12,7 @@ import {
 import {
   buildWhatsAppOrderText,
   buildWhatsAppUrl,
+  DEFAULT_STORE_WA,
   formatRupiah,
   type CartItem,
   type CustomerDetails,
@@ -63,7 +64,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const totalCount = items.reduce((sum, item) => sum + item.quantity, 0);
 
   const orderText = buildWhatsAppOrderText(items, customer);
-  const waHref = buildWhatsAppUrl(storePhone, orderText);
+  const waHref = buildWhatsAppUrl(storePhone.trim() || DEFAULT_STORE_WA, orderText);
 
   const handleCopy = async () => {
     try {
@@ -270,14 +271,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 htmlFor="store-wa"
                 className="block text-xs font-medium text-[#4E5863]"
               >
-                Nomor WhatsApp Toko (Opsional)
+                Nomor WhatsApp Toko
               </label>
               <input
                 id="store-wa"
                 type="tel"
                 value={storePhone}
                 onChange={(e) => onChangeStorePhone(e.target.value)}
-                placeholder="Contoh: 0812xxxxxxxx (kosongkan untuk pilih kontak di WA)"
+                placeholder="Contoh: +62 858-8254-0502"
                 className="mt-1 h-10 w-full rounded-lg border border-[#D0D5DD] px-3 text-sm text-[#14171A] placeholder:text-[#98A2B3] focus:border-[#C8102E] focus:outline-none tabular-nums"
               />
             </div>

@@ -1,8 +1,6 @@
-import heroHydrationImg from '../assets/images/hero_hydration_storefront_1797082961745.jpg';
 import gallonImg from '../assets/images/product_gallon_water_1797082961058.jpg';
 import bottledCaseImg from '../assets/images/product_bottled_case_1797082960148.jpg';
 import cupWaterImg from '../assets/images/product_cup_water_1797082962294.jpg';
-import lpgGasImg from '../assets/images/product_lpg_gas_1797082961191.jpg';
 import vitShowcaseImg from '../assets/images/vit_product.jpg';
 
 export type ProductCategory =
@@ -25,9 +23,6 @@ export interface Product {
   featured?: boolean;
 }
 
-export const HERO_IMAGE = heroHydrationImg;
-export const STORY_IMAGE = vitShowcaseImg;
-
 export const CATEGORIES: ProductCategory[] = [
   'Semua',
   'Galon & Isi Ulang',
@@ -45,7 +40,7 @@ export const PRODUCTS: Product[] = [
     packInfo: 'Tabung isi 3 kg',
     volume: '3 kg',
     price: 22000,
-    image: lpgGasImg,
+    image: '/assets/aistudio/image_89e9da50.png',
     imageAlt: 'Tabung Gas Elpiji 3 kg hijau untuk kebutuhan rumah tangga',
     featured: true,
   },
@@ -57,7 +52,7 @@ export const PRODUCTS: Product[] = [
     packInfo: 'Galon sekali pakai 15 L',
     volume: '15 liter',
     price: 20000,
-    image: gallonImg,
+    image: '/assets/aistudio/image_610a047d.png',
     imageAlt: 'Le Minerale Galon segel higienis ukuran 15 liter',
     featured: true,
   },
@@ -69,13 +64,13 @@ export const PRODUCTS: Product[] = [
     packInfo: '1 dus isi 24 botol',
     volume: '600 ml × 24',
     price: 50000,
-    image: bottledCaseImg,
+    image: '/assets/aistudio/image_527cfb2e.png',
     imageAlt: 'Le Minerale botol 600 ml kemasan dus isi 24 botol',
   },
   {
     id: 'air-isi-ulang',
     name: 'Air Isi Ulang',
-    brand: 'Tirta Murni',
+    brand: 'Toko Mama Bagas',
     category: 'Galon & Isi Ulang',
     packInfo: 'Isi ulang galon 19 L',
     volume: '19 liter',

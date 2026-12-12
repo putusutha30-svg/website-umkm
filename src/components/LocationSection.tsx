@@ -1,126 +1,407 @@
-import React, { useEffect, useState } from 'react';
-import { Clock, ExternalLink, MapPin, MessageCircle, Navigation, Pencil, Check } from 'lucide-react';
-import { Scroll3DMotion } from './Scroll3D';
-import { Tilt3DCard } from './Tilt3DCard';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AdvancedMarker,
+  InfoWindow,
+  Map as GoogleMap,
+  Pin,
+  useAdvancedMarkerRef,
+  useMap,
+  useMapsLibrary,
+} from '@vis.gl/react-google-maps';
+import {
+  Check,
+  Clock,
+  ExternalLink,
+  MapPin,
+  MessageCircle,
+  Pencil,
+  Phone,
+} from 'lucide-react';
+import { buildWhatsAppUrl, DEFAULT_STORE_WA } from '../utils/whatsapp';
+
+interface PinnedStoreLocation {
+  lat: number;
+  lng: number;
+  name: string;
+  address: string;
+  googleMapsUri?: string;
+  savedAt: number;
+}
 
 interface LocationSectionProps {
+  hasApiKey: boolean;
+  storePhone: string;
+  onChangeStorePhone: (val: string) => void;
   onOpenCart: () => void;
 }
 
-const STORAGE_ADDRESS_KEY = 'tirta_murni_store_address';
-const DEFAULT_ADDRESS = 'Jl. Raya Utama No. 45, Sukamaju (Depan Minimarket)';
+const STORAGE_PIN_KEY = 'mama_bagas_store_pin_v1';
+const STORAGE_ADDRESS_NOTE_KEY = 'mama_bagas_address_note_v1';
+const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const NEUTRAL_OVERVIEW_CENTER: google.maps.LatLngLiteral = { lat: -2.5489, lng: 118.0149 };
+const DEFAULT_PLACE_TEXT_QUERY = 'Bagas Cell Bulak Kapal Permai';
+const DEFAULT_MAPS_SHARE_URL =
+  'https://maps.google.com/maps?mstk=AUtExfD0AbPbzi4AlpdL-swweEAkdUm9PA7rnc1eT5P4dJbCyqfiaSM5Jq_jozm3fRRbguyOXN6Ay6sjiWKB5K0raESqRU85v-lLFof34mXiJL1XibtbcWDMwYJrPoqRXBgE4hPfUO_8-KxtRrnxtPDTZ5Ih95mHP5M&hl=id&pvq=Cg0vZy8xMWI1cXd2ZzFuSh1iYWdhcyBjZWxsIGJ1bGFrIGthcGFsIHBlcm1haYABAQ&fvr=1&vet=10CAAQoqAOahcKEwiY7rKShM6YAxUAAAAAHQAAAAAQCg..i&cs=0&um=1&ie=UTF-8&fb=1&gl=id&sa=X&ftid=0x2e698e610de247bf:0x6339e1229cd73378';
 
-export const LocationSection: React.FC<LocationSectionProps> = ({ onOpenCart }) => {
-  const [address, setAddress] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(STORAGE_ADDRESS_KEY) || DEFAULT_ADDRESS;
-    } catch {
-      return DEFAULT_ADDRESS;
+let defaultPlaceLookupPromise: Promise<PinnedStoreLocation | null> | null = null;
+
+function resolveDefaultStorePlace(
+  placesLib: google.maps.PlacesLibrary,
+): Promise<PinnedStoreLocation | null> {
+  if (!defaultPlaceLookupPromise) {
+    defaultPlaceLookupPromise = (async () => {
+      try {
+        const { places } = await placesLib.Place.searchByText({
+          textQuery: DEFAULT_PLACE_TEXT_QUERY,
+          fields: ['displayName', 'formattedAddress', 'location', 'viewport', 'googleMapsURI'],
+          language: 'id',
+          region: 'ID',
+          maxResultCount: 1,
+        });
+
+        const place = places?.[0];
+        const loc = place?.location;
+        if (!place || !loc) return null;
+
+        const lat = typeof loc.lat === 'function' ? loc.lat() : Number(loc.lat);
+        const lng = typeof loc.lng === 'function' ? loc.lng() : Number(loc.lng);
+
+        return {
+          lat,
+          lng,
+          name: 'Toko Mama Bagas',
+          address: place.formattedAddress || DEFAULT_PLACE_TEXT_QUERY,
+          googleMapsUri: DEFAULT_MAPS_SHARE_URL,
+          savedAt: Date.now(),
+        };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (
+          msg.includes('RESOURCE_EXHAUSTED') ||
+          msg.includes('OVER_QUERY_LIMIT') ||
+          msg.includes('429')
+        ) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+        console.error('Default store place lookup failed:', err);
+        return null;
+      }
+    })();
+  }
+  return defaultPlaceLookupPromise;
+}
+
+function loadStoredPin(): PinnedStoreLocation | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_PIN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as PinnedStoreLocation;
+    if (
+      typeof parsed?.lat !== 'number' ||
+      typeof parsed?.lng !== 'number' ||
+      typeof parsed?.savedAt !== 'number'
+    ) {
+      return null;
     }
-  });
-  const [isEditing, setIsEditing] = useState(false);
-  const [draftAddress, setDraftAddress] = useState(address);
+    if (Date.now() - parsed.savedAt > THIRTY_DAYS_MS) {
+      window.localStorage.removeItem(STORAGE_PIN_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+interface MapCanvasProps {
+  pinned: PinnedStoreLocation | null;
+  onSelectPinned: (pin: PinnedStoreLocation) => void;
+}
+
+const StoreMapInner: React.FC<MapCanvasProps> = ({ pinned, onSelectPinned }) => {
+  const map = useMap();
+  const placesLib = useMapsLibrary('places');
+  const [markerRef, marker] = useAdvancedMarkerRef();
+  const [infoOpen, setInfoOpen] = useState(true);
 
   useEffect(() => {
+    if (pinned || !placesLib) return;
+    let active = true;
+    void resolveDefaultStorePlace(placesLib).then((resolved) => {
+      if (active && resolved) {
+        onSelectPinned(resolved);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [pinned, placesLib, onSelectPinned]);
+
+  useEffect(() => {
+    if (map && pinned) {
+      map.panTo({ lat: pinned.lat, lng: pinned.lng });
+      if ((map.getZoom() ?? 0) < 14) {
+        map.setZoom(16);
+      }
+    }
+  }, [map, pinned]);
+
+  const mapsExternalUrl =
+    pinned?.googleMapsUri ||
+    (pinned
+      ? `https://www.google.com/maps/search/?api=1&query=${pinned.lat},${pinned.lng}`
+      : DEFAULT_MAPS_SHARE_URL);
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-[#E4E7EC] bg-white">
+      {/* Interactive Google Map Container with explicit height (CF2) */}
+      <div className="relative h-[340px] w-full sm:h-[400px]">
+        <GoogleMap
+          mapId="DEMO_MAP_ID"
+          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+          defaultCenter={pinned ? { lat: pinned.lat, lng: pinned.lng } : NEUTRAL_OVERVIEW_CENTER}
+          defaultZoom={pinned ? 16 : 5}
+          gestureHandling="cooperative"
+          className="h-full w-full"
+        >
+          {pinned && (
+            <AdvancedMarker
+              ref={markerRef}
+              position={{ lat: pinned.lat, lng: pinned.lng }}
+              onClick={() => setInfoOpen(true)}
+              title={pinned.name}
+            >
+              <Pin
+                background="#C8102E"
+                borderColor="#7F1D1D"
+                glyphColor="#FFFFFF"
+                scale={1.15}
+              />
+            </AdvancedMarker>
+          )}
+
+          {pinned && infoOpen && marker && (
+            <InfoWindow
+              anchor={marker}
+              maxWidth={260}
+              onCloseClick={() => setInfoOpen(false)}
+            >
+              <div className="p-1 text-[#14171A]">
+                <p className="font-display text-sm font-bold">{pinned.name}</p>
+                <p className="mt-1 text-xs leading-snug text-[#4E5863]">
+                  {pinned.address}
+                </p>
+                {mapsExternalUrl && (
+                  <a
+                    href={mapsExternalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#C8102E] hover:underline"
+                  >
+                    <span>Petunjuk Arah</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            </InfoWindow>
+          )}
+        </GoogleMap>
+      </div>
+    </div>
+  );
+};
+
+export const LocationSection: React.FC<LocationSectionProps> = ({
+  hasApiKey,
+  storePhone,
+  onChangeStorePhone,
+  onOpenCart,
+}) => {
+  const [pinned, setPinned] = useState<PinnedStoreLocation | null>(() => loadStoredPin());
+  const [customAddress, setCustomAddress] = useState<string>(() => {
     try {
-      window.localStorage.setItem(STORAGE_ADDRESS_KEY, address);
+      return window.localStorage.getItem(STORAGE_ADDRESS_NOTE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [editingAddress, setEditingAddress] = useState(false);
+  const [draftAddress, setDraftAddress] = useState(customAddress);
+  const [editingPhone, setEditingPhone] = useState(false);
+  const [draftPhone, setDraftPhone] = useState(storePhone);
+
+  const handleSelectPinned = useCallback((nextPin: PinnedStoreLocation) => {
+    setPinned(nextPin);
+    try {
+      window.localStorage.setItem(STORAGE_PIN_KEY, JSON.stringify(nextPin));
     } catch {
       // Ignore storage errors
     }
-  }, [address]);
+  }, []);
 
   const handleSaveAddress = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = draftAddress.trim();
-    if (cleaned) {
-      setAddress(cleaned);
-    } else {
-      setDraftAddress(address);
+    setCustomAddress(cleaned);
+    try {
+      window.localStorage.setItem(STORAGE_ADDRESS_NOTE_KEY, cleaned);
+    } catch {
+      // Ignore storage errors
     }
-    setIsEditing(false);
+    setEditingAddress(false);
   };
 
-  const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
+  const handleSavePhone = (e: React.FormEvent) => {
+    e.preventDefault();
+    onChangeStorePhone(draftPhone.trim() || DEFAULT_STORE_WA);
+    setEditingPhone(false);
+  };
+
+  const displayedAddress =
+    customAddress ||
+    pinned?.address ||
+    'Bagas Cell, Bulak Kapal Permai';
+
+  const activePhone = storePhone.trim() || DEFAULT_STORE_WA;
+
+  const chatWaHref = buildWhatsAppUrl(
+    activePhone,
+    'Halo Toko Mama Bagas, saya ingin menanyakan stok dan pemesanan.',
+  );
 
   return (
     <section
       id="lokasi"
-      className="border-t border-[#E4E7EC] bg-[#F5F6F8] py-16 sm:py-24"
+      className="border-t border-[#E4E7EC] bg-white py-12 sm:py-14"
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-        <Scroll3DMotion preset="elevate-deck">
-          <div className="grid grid-cols-1 items-stretch gap-10 lg:grid-cols-12 lg:gap-12">
-            {/* Left Info Column */}
-            <div className="flex flex-col justify-center lg:col-span-6">
-              <p className="text-sm font-semibold text-[#C8102E]">
-                Lokasi Depo &amp; Area Layanan
-              </p>
-              <h2 className="mt-2 text-balance text-2xl font-extrabold tracking-tight text-[#14171A] sm:text-4xl">
-                Dekat, Mudah Dijangkau, Siap Mengantar
-              </h2>
-              <p className="mt-4 max-w-xl text-base leading-relaxed text-[#4E5863]">
-                Silakan datang langsung untuk pengambilan galon dan isi ulang di tempat,
-                atau kirim titik lokasi Anda via WhatsApp agar tim kami segera mengantar.
-              </p>
+        <div className="mb-6">
+          <h2 className="font-display text-xl font-extrabold tracking-tight text-[#14171A] sm:text-2xl">
+            Alamat &amp; Kontak Toko Mama Bagas
+          </h2>
+          <p className="mt-1 text-sm text-[#525C66]">
+            Kunjungi langsung toko atau hubungi kami melalui WhatsApp untuk pemesanan dan pengantaran.
+          </p>
+        </div>
 
-              <div className="mt-8 divide-y divide-[#E4E7EC] rounded-xl border border-[#E4E7EC] bg-white px-5">
-                {/* Address Row */}
-                <div className="py-4">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-start gap-3">
-                      <MapPin
-                        className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
-                        aria-hidden="true"
-                      />
-                      <div>
-                        <p className="text-xs font-semibold text-[#525C66]">
-                          Alamat Depo
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+          {/* Alamat & Kontak Card */}
+          <div className="flex flex-col justify-between rounded-xl border border-[#E4E7EC] bg-[#F9FAFB] p-5 lg:col-span-4">
+            <div className="divide-y divide-[#E4E7EC]">
+              {/* Alamat */}
+              <div className="pb-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <MapPin
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="text-xs font-semibold text-[#525C66]">Alamat Toko</p>
+                      {!editingAddress ? (
+                        <p className="mt-1 text-sm font-medium leading-relaxed text-[#14171A]">
+                          {displayedAddress}
                         </p>
-                        {!isEditing ? (
-                          <p className="mt-0.5 text-sm font-bold text-[#14171A]">
-                            {address}
-                          </p>
-                        ) : (
-                          <form onSubmit={handleSaveAddress} className="mt-1.5 flex items-center gap-2">
-                            <input
-                              type="text"
-                              value={draftAddress}
-                              onChange={(e) => setDraftAddress(e.target.value)}
-                              aria-label="Masukkan alamat lengkap depo"
-                              className="h-9 w-full min-w-[200px] rounded-md border border-[#D0D5DD] px-2.5 text-sm text-[#14171A] focus:border-[#C8102E] focus:outline-none"
-                            />
+                      ) : (
+                        <form onSubmit={handleSaveAddress} className="mt-1.5 space-y-2">
+                          <textarea
+                            rows={2}
+                            value={draftAddress}
+                            onChange={(e) => setDraftAddress(e.target.value)}
+                            placeholder="Tulis alamat lengkap Toko Mama Bagas..."
+                            className="w-full rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-sm text-[#14171A] focus:border-[#C8102E] focus:outline-none"
+                          />
+                          <div className="flex items-center gap-2">
                             <button
                               type="submit"
-                              aria-label="Simpan alamat"
-                              className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md bg-[#14171A] px-3 text-xs font-semibold text-white hover:bg-[#C8102E] cursor-pointer"
+                              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#14171A] px-3 text-xs font-semibold text-white hover:bg-[#C8102E] cursor-pointer"
                             >
                               <Check className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Simpan</span>
                             </button>
-                          </form>
-                        )}
-                      </div>
+                            <button
+                              type="button"
+                              onClick={() => setEditingAddress(false)}
+                              className="inline-flex h-8 items-center rounded-md border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#4E5863] cursor-pointer"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        </form>
+                      )}
                     </div>
-
-                    {!isEditing && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDraftAddress(address);
-                          setIsEditing(true);
-                        }}
-                        aria-label="Ubah alamat toko"
-                        className="inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#525C66] hover:bg-[#F5F6F8] hover:text-[#14171A] cursor-pointer"
-                      >
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
-                        <span>Ubah</span>
-                      </button>
-                    )}
                   </div>
+                  {!editingAddress && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftAddress(customAddress || pinned?.address || '');
+                        setEditingAddress(true);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#525C66] hover:bg-white hover:text-[#14171A] cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      <span>Ubah</span>
+                    </button>
+                  )}
                 </div>
+              </div>
 
-                {/* Hours Row */}
-                <div className="flex items-start gap-3 py-4">
+              {/* Kontak WhatsApp */}
+              <div className="py-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-start gap-2.5">
+                    <Phone
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <p className="text-xs font-semibold text-[#525C66]">
+                        Kontak WhatsApp
+                      </p>
+                      {!editingPhone ? (
+                        <p className="mt-1 tabular-nums text-sm font-bold text-[#14171A]">
+                          {activePhone}
+                        </p>
+                      ) : (
+                        <form onSubmit={handleSavePhone} className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="tel"
+                            value={draftPhone}
+                            onChange={(e) => setDraftPhone(e.target.value)}
+                            placeholder={DEFAULT_STORE_WA}
+                            className="h-8 w-40 rounded-md border border-[#D0D5DD] bg-white px-2.5 text-sm text-[#14171A] tabular-nums focus:border-[#C8102E] focus:outline-none"
+                          />
+                          <button
+                            type="submit"
+                            className="inline-flex h-8 items-center gap-1 rounded-md bg-[#14171A] px-2.5 text-xs font-semibold text-white hover:bg-[#C8102E] cursor-pointer"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Simpan</span>
+                          </button>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                  {!editingPhone && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftPhone(activePhone);
+                        setEditingPhone(true);
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#525C66] hover:bg-white hover:text-[#14171A] cursor-pointer"
+                    >
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      <span>Ubah</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Jam Buka */}
+              <div className="pt-4">
+                <div className="flex items-start gap-2.5">
                   <Clock
                     className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
                     aria-hidden="true"
@@ -129,169 +410,60 @@ export const LocationSection: React.FC<LocationSectionProps> = ({ onOpenCart }) 
                     <p className="text-xs font-semibold text-[#525C66]">
                       Jam Operasional
                     </p>
-                    <p className="mt-0.5 text-sm font-bold text-[#14171A]">
-                      Senin – Minggu · 07.00 – 21.00 WIB
+                    <p className="mt-1 text-sm font-bold text-[#14171A]">
+                      Setiap Hari · 07.00 – 21.00 WIB
                     </p>
                   </div>
                 </div>
-
-                {/* Coverage Row */}
-                <div className="flex items-start gap-3 py-4">
-                  <Navigation
-                    className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
-                    aria-hidden="true"
-                  />
-                  <div>
-                    <p className="text-xs font-semibold text-[#525C66]">
-                      Jangkauan Pengantaran
-                    </p>
-                    <p className="mt-0.5 text-sm font-bold text-[#14171A]">
-                      Radius 1–3 km sekitar depo · Estimasi 15–30 menit
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Buttons */}
-              <div className="mt-6 flex flex-wrap items-center gap-3">
-                <a
-                  href={mapsUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#14171A] px-5 py-2.5 text-sm font-semibold text-white whitespace-nowrap shrink-0 transition-colors duration-150 hover:bg-[#C8102E] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#14171A]"
-                >
-                  <span>Buka di Google Maps</span>
-                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                </a>
-
-                <button
-                  type="button"
-                  onClick={onOpenCart}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D0D5DD] bg-white px-5 py-2.5 text-sm font-semibold text-[#14171A] whitespace-nowrap shrink-0 transition-colors duration-150 hover:border-[#15803D] hover:text-[#15803D] cursor-pointer"
-                >
-                  <MessageCircle className="h-4 w-4 text-[#15803D]" aria-hidden="true" />
-                  <span>Cek Ongkir via WhatsApp</span>
-                </button>
               </div>
             </div>
 
-            {/* Right Interactive 3D Coverage Map Card */}
-            <div className="lg:col-span-6">
-              <Tilt3DCard
-                maxTilt={5}
-                className="relative flex h-full min-h-[340px] flex-col justify-between overflow-hidden rounded-2xl border border-[#E4E7EC] bg-white p-6 shadow-sm sm:p-8"
+            <div className="mt-6 flex flex-col gap-2.5">
+              <a
+                href={chatWaHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-[#15803D] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#166534]"
               >
-                {/* Clean Architectural Street Grid Pattern (SVG) */}
-                <svg
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 h-full w-full text-[#E4E7EC]"
-                  xmlns="http://www.w3.org/2000/svg"
-                >
-                  <defs>
-                    <pattern
-                      id="street-grid"
-                      width="48"
-                      height="48"
-                      patternUnits="userSpaceOnUse"
-                    >
-                      <path
-                        d="M 48 0 L 0 0 0 48"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1"
-                      />
-                    </pattern>
-                  </defs>
-                  <rect width="100%" height="100%" fill="url(#street-grid)" />
-                  {/* Main arterial lines */}
-                  <line
-                    x1="0"
-                    y1="56%"
-                    x2="100%"
-                    y2="44%"
-                    stroke="#CBD5E1"
-                    strokeWidth="6"
-                  />
-                  <line
-                    x1="48%"
-                    y1="0"
-                    x2="54%"
-                    y2="100%"
-                    stroke="#CBD5E1"
-                    strokeWidth="5"
-                  />
-                  {/* Delivery Radius Rings */}
-                  <circle
-                    cx="51%"
-                    cy="50%"
-                    r="86"
-                    fill="rgba(200, 16, 46, 0.04)"
-                    stroke="rgba(200, 16, 46, 0.28)"
-                    strokeDasharray="4 4"
-                    strokeWidth="1.5"
-                  />
-                  <circle
-                    cx="51%"
-                    cy="50%"
-                    r="148"
-                    fill="none"
-                    stroke="rgba(20, 23, 26, 0.14)"
-                    strokeDasharray="6 6"
-                    strokeWidth="1.2"
-                  />
-                </svg>
-
-                {/* Top Card Label */}
-                <div className="translate-z-md relative z-10 flex items-center justify-between gap-4">
-                  <div className="rounded-lg border border-[#E4E7EC] bg-white/95 px-3.5 py-2 shadow-xs backdrop-blur-xs">
-                    <p className="text-[11px] font-semibold text-[#525C66]">
-                      Titik Pengambilan &amp; Pengiriman
-                    </p>
-                    <p className="font-display text-sm font-bold text-[#14171A]">
-                      Depo Tirta Murni
-                    </p>
-                  </div>
-
-                  <span className="tabular-nums rounded-lg border border-[#E4E7EC] bg-white/95 px-3 py-1.5 text-xs font-bold text-[#14171A] shadow-xs">
-                    Radius 3 km
-                  </span>
-                </div>
-
-                {/* Center Elevated Pin */}
-                <div className="translate-z-md relative z-10 my-8 flex flex-col items-center justify-center text-center">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#C8102E] text-white shadow-md">
-                    <MapPin className="h-6 w-6" aria-hidden="true" />
-                  </div>
-                  <div className="mt-2.5 max-w-xs rounded-lg border border-[#E4E7EC] bg-white/95 px-3.5 py-2 shadow-xs backdrop-blur-xs">
-                    <p className="truncate text-xs font-bold text-[#14171A]">
-                      {address}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Bottom Card Summary */}
-                <div className="translate-z-md relative z-10 grid grid-cols-2 gap-3 rounded-xl border border-[#E4E7EC] bg-white/95 p-3.5 backdrop-blur-xs">
-                  <div>
-                    <p className="text-[11px] font-medium text-[#525C66]">
-                      Ambil di Tempat
-                    </p>
-                    <p className="mt-0.5 text-xs font-bold text-[#14171A]">
-                      Langsung siap tanpa antre
-                    </p>
-                  </div>
-                  <div className="border-l border-[#E4E7EC] pl-3">
-                    <p className="text-[11px] font-medium text-[#525C66]">
-                      Antar ke Alamat
-                    </p>
-                    <p className="mt-0.5 text-xs font-bold text-[#14171A]">
-                      Konfirmasi rute via WA
-                    </p>
-                  </div>
-                </div>
-              </Tilt3DCard>
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span>Chat WhatsApp Toko</span>
+              </a>
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="inline-flex min-h-[40px] w-full items-center justify-center rounded-lg border border-[#D0D5DD] bg-white px-4 py-2 text-xs font-semibold text-[#14171A] transition-colors hover:bg-[#F5F6F8] cursor-pointer"
+              >
+                Lihat Keranjang Pesanan
+              </button>
             </div>
           </div>
-        </Scroll3DMotion>
+
+          {/* Interactive Google Maps */}
+          <div className="lg:col-span-8">
+            {hasApiKey ? (
+              <StoreMapInner pinned={pinned} onSelectPinned={handleSelectPinned} />
+            ) : (
+              <div className="flex h-[340px] flex-col items-center justify-center rounded-xl border border-[#E4E7EC] bg-[#F9FAFB] p-8 text-center">
+                <MapPin className="h-9 w-9 text-[#C8102E]" aria-hidden="true" />
+                <p className="mt-3 font-display text-base font-bold text-[#14171A]">
+                  Lokasi Toko Mama Bagas (Bulak Kapal Permai)
+                </p>
+                <p className="mt-1 max-w-md text-sm text-[#525C66]">
+                  Peta interaktif memerlukan kunci API Google Maps, atau buka langsung titik lokasi toko di aplikasi Google Maps.
+                </p>
+                <a
+                  href={DEFAULT_MAPS_SHARE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[#14171A] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#C8102E]"
+                >
+                  <span>Buka Google Maps</span>
+                  <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

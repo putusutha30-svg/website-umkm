@@ -1,5 +1,7 @@
 import type { Product } from '../data/products';
 
+export const DEFAULT_STORE_WA = '+62 858-8254-0502';
+
 export interface CartItem {
   product: Product;
   quantity: number;
@@ -37,10 +39,10 @@ export function buildWhatsAppOrderText(
   customer: CustomerDetails,
 ): string {
   if (items.length === 0) {
-    return 'Halo, saya ingin menanyakan ketersediaan stok air mineral dan gas Elpiji 3kg.';
+    return 'Halo Toko Mama Bagas, saya ingin menanyakan ketersediaan stok air mineral dan gas Elpiji 3kg.';
   }
 
-  const lines: string[] = ['Halo, saya ingin memesan produk berikut:', ''];
+  const lines: string[] = ['Halo Toko Mama Bagas, saya ingin memesan produk berikut:', ''];
 
   let total = 0;
   items.forEach(({ product, quantity }, idx) => {
