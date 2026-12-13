@@ -89,9 +89,13 @@ const sql = process.env.NEON_DATABASE_URL?.trim()
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 let databaseReady: Promise<void> | undefined;
 
-const defaultProducts = JSON.parse(
-  await readFile(path.join(__dirname, 'shared', 'products.json'), 'utf8'),
-) as ProductRecord[];
+let productsJsonRaw: string;
+try {
+  productsJsonRaw = await readFile(path.join(__dirname, 'shared', 'products.json'), 'utf8');
+} catch {
+  productsJsonRaw = await readFile(path.join(process.cwd(), 'shared', 'products.json'), 'utf8');
+}
+const defaultProducts = JSON.parse(productsJsonRaw) as ProductRecord[];
 
 const DEMO_ADMIN_EMAIL = 'admin@tokomamabagas.com';
 const DEMO_ADMIN_PASSWORD_HASH =
@@ -1241,29 +1245,31 @@ app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
 });
 
-if (!isProduction) {
-  const { createServer: createViteServer } = await import('vite');
-  const vite = await createViteServer({
-    server: { middlewareMode: true },
-    appType: 'spa',
-  });
-  app.use(vite.middlewares);
-  app.use(async (req, res, next) => {
-    if (req.method !== 'GET') return next();
-    try {
-      const htmlPath = path.join(__dirname, 'index.html');
-      const template = await readFile(htmlPath, 'utf8');
-      const transformed = await vite.transformIndexHtml(req.originalUrl, template);
-      res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
-    } catch (error) {
-      next(error);
-    }
-  });
-} else {
-  app.use(express.static(distDir));
-  app.use((_req, res) => {
-    res.sendFile(path.join(distDir, 'index.html'));
-  });
+if (!process.env.VERCEL) {
+  if (!isProduction) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+    app.use(async (req, res, next) => {
+      if (req.method !== 'GET') return next();
+      try {
+        const htmlPath = path.join(__dirname, 'index.html');
+        const template = await readFile(htmlPath, 'utf8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+      } catch (error) {
+        next(error);
+      }
+    });
+  } else {
+    app.use(express.static(distDir));
+    app.use((_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
 }
 
 app.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) => {
@@ -1273,6 +1279,10 @@ app.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) =>
   });
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`Server listening on http://${HOST}:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, HOST, () => {
+    console.log(`Server listening on http://${HOST}:${PORT}`);
+  });
+}
+
+export default app;
