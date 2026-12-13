@@ -252,7 +252,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 htmlFor="customer-notes"
                 className="block text-xs font-medium text-[#4E5863]"
               >
-                Catatan Tambahan (Opsional)
+                Metode Pembayaran
               </label>
               <input
                 id="customer-notes"
@@ -261,7 +261,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 onChange={(e) =>
                   setCustomer((prev) => ({ ...prev, notes: e.target.value }))
                 }
-                placeholder="Misal: Tukar galon kosong, bayar tunai/QRIS"
+                placeholder="Bayar tunai / QRIS / Transfer"
                 className="mt-1 h-10 w-full rounded-lg border border-[#D0D5DD] px-3 text-sm text-[#14171A] placeholder:text-[#98A2B3] focus:border-[#C8102E] focus:outline-none"
               />
             </div>

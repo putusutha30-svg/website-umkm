@@ -63,7 +63,7 @@ export function buildWhatsAppOrderText(
     lines.push(`Alamat Antar: ${customer.address.trim()}`);
   }
   if (customer.notes.trim()) {
-    lines.push(`Catatan: ${customer.notes.trim()}`);
+    lines.push(`Metode Pembayaran: ${customer.notes.trim()}`);
   }
 
   lines.push('');
