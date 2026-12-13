@@ -38,13 +38,26 @@ interface PromoRecord {
   endsAt: string | null;
 }
 
+type AdminRole = 'admin' | 'staff';
+
 interface AdminUserRecord {
+  id: string;
   email: string;
   passwordHash: string;
+  role: AdminRole;
+  createdAt: string;
+}
+
+interface PublicAdminUser {
+  id: string;
+  email: string;
+  role: AdminRole;
+  createdAt: string;
 }
 
 interface SessionPayload {
   email: string;
+  role: AdminRole;
   expiresAt: number;
 }
 
@@ -92,7 +105,13 @@ const memoryProducts: ProductRecord[] = defaultProducts.map((p) => ({
 const memoryPromos: PromoRecord[] = [];
 const memoryViews: number[] = [];
 const memoryAdminUsers: AdminUserRecord[] = [
-  { email: DEMO_ADMIN_EMAIL, passwordHash: DEMO_ADMIN_PASSWORD_HASH },
+  {
+    id: 'demo-admin',
+    email: DEMO_ADMIN_EMAIL,
+    passwordHash: DEMO_ADMIN_PASSWORD_HASH,
+    role: 'admin',
+    createdAt: new Date(0).toISOString(),
+  },
 ];
 const memoryUploads = new Map<string, { mimeType: string; buffer: Buffer }>();
 
@@ -108,6 +127,12 @@ function getEnvAdmin(): { email: string; password: string } | null {
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) return null;
   return { email, password };
+}
+
+function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const derived = scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
 }
 
 function verifyPasswordHash(password: string, storedHash: string): boolean {
@@ -223,14 +248,49 @@ async function findAdminUserByEmail(email: string): Promise<AdminUserRecord | nu
   }
   const db = await ensureDatabase();
   const rows = (await db`
-    SELECT email, password_hash FROM admin_users WHERE email = ${email} LIMIT 1
-  `) as Array<{ email: string; password_hash: string }>;
+    SELECT id, email, password_hash, role, created_at
+    FROM admin_users
+    WHERE email = ${email}
+    LIMIT 1
+  `) as Array<{
+    id: string;
+    email: string;
+    password_hash: string;
+    role: string;
+    created_at: string | Date;
+  }>;
   const row = rows[0];
-  return row ? { email: row.email, passwordHash: row.password_hash } : null;
+  return row
+    ? {
+        id: row.id,
+        email: row.email,
+        passwordHash: row.password_hash,
+        role: row.role === 'staff' ? 'staff' : 'admin',
+        createdAt: new Date(row.created_at).toISOString(),
+      }
+    : null;
 }
 
-function signSession(email: string, expiresAt: number): string {
-  const payload = Buffer.from(JSON.stringify({ email, expiresAt })).toString('base64url');
+function adminUserToPublic(user: AdminUserRecord): PublicAdminUser {
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+    createdAt: user.createdAt,
+  };
+}
+
+function adminUserFromRow(row: Record<string, unknown>): PublicAdminUser {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    role: row.role === 'staff' ? 'staff' : 'admin',
+    createdAt: row.created_at ? new Date(String(row.created_at)).toISOString() : new Date().toISOString(),
+  };
+}
+
+function signSession(email: string, role: AdminRole, expiresAt: number): string {
+  const payload = Buffer.from(JSON.stringify({ email, role, expiresAt })).toString('base64url');
   const signature = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
@@ -252,7 +312,14 @@ function verifyToken(token: string): SessionPayload | null {
 
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionPayload;
-    return parsed.expiresAt > Date.now() && typeof parsed.email === 'string' ? parsed : null;
+    if (parsed.expiresAt <= Date.now() || typeof parsed.email !== 'string') {
+      return null;
+    }
+    return {
+      email: parsed.email,
+      role: parsed.role === 'staff' ? 'staff' : 'admin',
+      expiresAt: parsed.expiresAt,
+    };
   } catch {
     return null;
   }
@@ -306,7 +373,18 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   ) {
     return res.status(403).json({ error: 'Permintaan tidak valid.' });
   }
+  res.locals.session = auth.session;
   return next();
+}
+
+function requireAdminRole(req: Request, res: Response, next: NextFunction) {
+  return requireAdmin(req, res, () => {
+    const session = res.locals.session as SessionPayload | undefined;
+    if (!session || session.role !== 'admin') {
+      return res.status(403).json({ error: 'Hanya akun dengan peran Admin yang dapat mengelola pengguna.' });
+    }
+    return next();
+  });
 }
 
 function setSessionCookie(req: Request, res: Response, token: string) {
@@ -506,6 +584,7 @@ app.get('/api/auth/session', (req, res) => {
   res.json({
     authenticated: Boolean(auth),
     email: auth?.session.email ?? null,
+    role: auth?.session.role ?? null,
     storageMode: sql ? 'neon' : 'memory',
   });
 });
@@ -519,16 +598,12 @@ app.post('/api/auth/login', async (req, res, next) => {
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
 
     const envAdmin = getEnvAdmin();
-    if (envAdmin) {
-      if (!safeEqual(email, envAdmin.email) || !safeEqual(password, envAdmin.password)) {
-        recordFailedAttempt(rate.address);
-        return res.status(401).json({ error: 'Email atau password salah.' });
-      }
+    if (envAdmin && safeEqual(email, envAdmin.email) && safeEqual(password, envAdmin.password)) {
       loginAttempts.delete(rate.address);
       const expiresAt = Date.now() + SESSION_DURATION_MS;
-      const token = signSession(envAdmin.email, expiresAt);
+      const token = signSession(envAdmin.email, 'admin', expiresAt);
       setSessionCookie(req, res, token);
-      return res.json({ authenticated: true, email: envAdmin.email, token });
+      return res.json({ authenticated: true, email: envAdmin.email, role: 'admin', token });
     }
 
     const adminUser = await findAdminUserByEmail(email);
@@ -539,9 +614,9 @@ app.post('/api/auth/login', async (req, res, next) => {
 
     loginAttempts.delete(rate.address);
     const expiresAt = Date.now() + SESSION_DURATION_MS;
-    const token = signSession(adminUser.email, expiresAt);
+    const token = signSession(adminUser.email, adminUser.role, expiresAt);
     setSessionCookie(req, res, token);
-    return res.json({ authenticated: true, email: adminUser.email, token });
+    return res.json({ authenticated: true, email: adminUser.email, role: adminUser.role, token });
   } catch (error) {
     return next(error);
   }
@@ -886,6 +961,228 @@ app.delete('/api/admin/promos/:id', requireAdmin, async (req, res, next) => {
       DELETE FROM promos WHERE id = ${req.params.id} RETURNING id
     `) as Array<{ id: string }>;
     if (!row) return res.status(404).json({ error: 'Promo tidak ditemukan.' });
+    return res.status(204).end();
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get('/api/admin/users', requireAdminRole, async (_req, res, next) => {
+  try {
+    if (!sql) {
+      return res.json(memoryAdminUsers.map(adminUserToPublic));
+    }
+    const db = await ensureDatabase();
+    const rows = (await db`
+      SELECT id, email, role, created_at FROM admin_users ORDER BY created_at ASC
+    `) as Array<Record<string, unknown>>;
+    return res.json(rows.map(adminUserFromRow));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post('/api/admin/users', requireAdminRole, async (req, res, next) => {
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const role: AdminRole = req.body?.role === 'staff' ? 'staff' : req.body?.role === 'admin' ? 'admin' : 'staff';
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return res.status(400).json({ error: 'Masukkan email pengguna yang valid.' });
+    }
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({ error: 'Password minimal 8 karakter.' });
+    }
+    if (req.body?.role !== 'admin' && req.body?.role !== 'staff') {
+      return res.status(400).json({ error: 'Peran pengguna harus admin atau staff.' });
+    }
+
+    const envAdmin = getEnvAdmin();
+    if (envAdmin && envAdmin.email === email) {
+      return res.status(409).json({ error: 'Email sudah digunakan oleh admin utama.' });
+    }
+
+    const passwordHash = hashPassword(password);
+    const id = randomUUID();
+
+    if (!sql) {
+      if (memoryAdminUsers.some((user) => user.email === email)) {
+        return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
+      }
+      const created: AdminUserRecord = {
+        id,
+        email,
+        passwordHash,
+        role,
+        createdAt: new Date().toISOString(),
+      };
+      memoryAdminUsers.push(created);
+      return res.status(201).json(adminUserToPublic(created));
+    }
+
+    const db = await ensureDatabase();
+    const existing = (await db`SELECT id FROM admin_users WHERE email = ${email} LIMIT 1`) as Array<{
+      id: string;
+    }>;
+    if (existing.length > 0) {
+      return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
+    }
+
+    const [row] = (await db`
+      INSERT INTO admin_users (id, email, password_hash, role)
+      VALUES (${id}, ${email}, ${passwordHash}, ${role})
+      RETURNING id, email, role, created_at
+    `) as Array<Record<string, unknown>>;
+    return res.status(201).json(adminUserFromRow(row));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.put('/api/admin/users/:id', requireAdminRole, async (req, res, next) => {
+  try {
+    const session = res.locals.session as SessionPayload;
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return res.status(400).json({ error: 'Masukkan email pengguna yang valid.' });
+    }
+    if (password.length > 0 && (password.length < 8 || password.length > 128)) {
+      return res.status(400).json({ error: 'Password baru minimal 8 karakter.' });
+    }
+    if (req.body?.role !== 'admin' && req.body?.role !== 'staff') {
+      return res.status(400).json({ error: 'Peran pengguna harus admin atau staff.' });
+    }
+    const role: AdminRole = req.body.role;
+
+    const envAdmin = getEnvAdmin();
+    if (envAdmin && envAdmin.email === email) {
+      return res.status(409).json({ error: 'Email sudah digunakan oleh admin utama.' });
+    }
+
+    if (!sql) {
+      const idx = memoryAdminUsers.findIndex((user) => user.id === req.params.id);
+      if (idx === -1) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      const target = memoryAdminUsers[idx];
+
+      if (memoryAdminUsers.some((user) => user.id !== target.id && user.email === email)) {
+        return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
+      }
+      if (target.role === 'admin' && role !== 'admin') {
+        if (target.email === session.email) {
+          return res.status(400).json({ error: 'Tidak dapat menurunkan peran akun yang sedang login.' });
+        }
+        const remainingAdmins = memoryAdminUsers.filter(
+          (user) => user.id !== target.id && user.role === 'admin',
+        ).length;
+        if (remainingAdmins === 0 && !envAdmin) {
+          return res.status(400).json({ error: 'Minimal harus ada 1 akun dengan peran Admin.' });
+        }
+      }
+
+      const updated: AdminUserRecord = {
+        ...target,
+        email,
+        role,
+        passwordHash: password.length > 0 ? hashPassword(password) : target.passwordHash,
+      };
+      memoryAdminUsers[idx] = updated;
+      return res.json(adminUserToPublic(updated));
+    }
+
+    const db = await ensureDatabase();
+    const existingRows = (await db`
+      SELECT id, email, password_hash, role, created_at FROM admin_users WHERE id = ${req.params.id} LIMIT 1
+    `) as Array<{
+      id: string;
+      email: string;
+      password_hash: string;
+      role: string;
+      created_at: string | Date;
+    }>;
+    const target = existingRows[0];
+    if (!target) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+
+    const duplicate = (await db`
+      SELECT id FROM admin_users WHERE email = ${email} AND id <> ${req.params.id} LIMIT 1
+    `) as Array<{ id: string }>;
+    if (duplicate.length > 0) {
+      return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
+    }
+
+    if (target.role === 'admin' && role !== 'admin') {
+      if (target.email === session.email) {
+        return res.status(400).json({ error: 'Tidak dapat menurunkan peran akun yang sedang login.' });
+      }
+      const [{ count }] = (await db`
+        SELECT COUNT(*)::int AS count FROM admin_users WHERE role = 'admin' AND id <> ${req.params.id}
+      `) as Array<{ count: number }>;
+      if (count === 0 && !envAdmin) {
+        return res.status(400).json({ error: 'Minimal harus ada 1 akun dengan peran Admin.' });
+      }
+    }
+
+    const nextHash = password.length > 0 ? hashPassword(password) : target.password_hash;
+    const [row] = (await db`
+      UPDATE admin_users SET
+        email = ${email},
+        role = ${role},
+        password_hash = ${nextHash}
+      WHERE id = ${req.params.id}
+      RETURNING id, email, role, created_at
+    `) as Array<Record<string, unknown>>;
+    return res.json(adminUserFromRow(row));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.delete('/api/admin/users/:id', requireAdminRole, async (req, res, next) => {
+  try {
+    const session = res.locals.session as SessionPayload;
+
+    if (!sql) {
+      const idx = memoryAdminUsers.findIndex((user) => user.id === req.params.id);
+      if (idx === -1) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+      const target = memoryAdminUsers[idx];
+
+      if (target.email === session.email) {
+        return res.status(400).json({ error: 'Tidak dapat menghapus akun yang sedang digunakan untuk login.' });
+      }
+      if (target.role === 'admin') {
+        const remainingAdmins = memoryAdminUsers.filter(
+          (user) => user.id !== target.id && user.role === 'admin',
+        ).length;
+        if (remainingAdmins === 0 && !getEnvAdmin()) {
+          return res.status(400).json({ error: 'Minimal harus ada 1 akun Admin aktif.' });
+        }
+      }
+
+      memoryAdminUsers.splice(idx, 1);
+      return res.status(204).end();
+    }
+
+    const db = await ensureDatabase();
+    const existingRows = (await db`
+      SELECT id, email, role FROM admin_users WHERE id = ${req.params.id} LIMIT 1
+    `) as Array<{ id: string; email: string; role: string }>;
+    const target = existingRows[0];
+    if (!target) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
+
+    if (target.email === session.email) {
+      return res.status(400).json({ error: 'Tidak dapat menghapus akun yang sedang digunakan untuk login.' });
+    }
+    if (target.role === 'admin') {
+      const [{ count }] = (await db`
+        SELECT COUNT(*)::int AS count FROM admin_users WHERE role = 'admin' AND id <> ${req.params.id}
+      `) as Array<{ count: number }>;
+      if (count === 0 && !getEnvAdmin()) {
+        return res.status(400).json({ error: 'Minimal harus ada 1 akun Admin aktif.' });
+      }
+    }
+
+    await db`DELETE FROM admin_users WHERE id = ${req.params.id}`;
     return res.status(204).end();
   } catch (error) {
     return next(error);

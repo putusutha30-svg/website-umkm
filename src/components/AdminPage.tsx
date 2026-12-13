@@ -16,12 +16,15 @@ import {
   Save,
   Search,
   Trash2,
+  UserPlus,
+  Users,
   X,
 } from 'lucide-react';
 import { CATEGORIES, type Product, type ProductCategory } from '../data/products';
 import { formatRupiah } from '../utils/whatsapp';
 
-type AdminTab = 'dashboard' | 'products' | 'promos';
+type AdminTab = 'dashboard' | 'products' | 'promos' | 'users';
+type AdminRole = 'admin' | 'staff';
 
 interface AdminPageProps {
   onNavigate?: (path: string) => void;
@@ -50,14 +53,27 @@ interface DashboardStats {
   storageMode?: 'neon' | 'memory';
 }
 
+interface AdminUser {
+  id: string;
+  email: string;
+  role: AdminRole;
+  createdAt: string;
+}
+
 interface SessionResponse {
   authenticated: boolean;
   email: string | null;
+  role: AdminRole | null;
   storageMode: 'neon' | 'memory';
 }
 
 type ProductForm = Omit<Product, 'id'>;
 type PromoForm = Omit<Promo, 'id'>;
+type UserForm = {
+  email: string;
+  password: string;
+  role: AdminRole;
+};
 
 const fieldClass =
   'mt-1 h-10 w-full rounded-lg border border-[#D0D5DD] bg-white px-3 text-sm text-[#14171A] focus:border-[#C8102E] focus:outline-none';
@@ -90,10 +106,17 @@ const emptyPromo: PromoForm = {
   endsAt: null,
 };
 
+const emptyUser: UserForm = {
+  email: '',
+  password: '',
+  role: 'staff',
+};
+
 export default function AdminPage({ onNavigate }: AdminPageProps) {
   const [authenticated, setAuthenticated] = useState(false);
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [adminRole, setAdminRole] = useState<AdminRole>('admin');
   const [storageMode, setStorageMode] = useState<'neon' | 'memory'>('memory');
   const [checkingSession, setCheckingSession] = useState(true);
 
@@ -105,6 +128,7 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [promos, setPromos] = useState<Promo[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
   const [productSearch, setProductSearch] = useState('');
   const [productCategoryFilter, setProductCategoryFilter] = useState<ProductCategory>('Semua');
 
@@ -112,6 +136,9 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
   const [promoForm, setPromoForm] = useState<PromoForm | null>(null);
   const [editingPromoId, setEditingPromoId] = useState<string | null>(null);
+  const [userForm, setUserForm] = useState<UserForm | null>(null);
+  const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [showUserPassword, setShowUserPassword] = useState(false);
   const [stockDrafts, setStockDrafts] = useState<Record<string, number>>({});
 
   const [busy, setBusy] = useState(false);
@@ -154,15 +181,20 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
   }, [onNavigate]);
 
   const loadAdminData = useCallback(
-    async (tokenOverride?: string | null) => {
-      const [nextStats, nextProducts, nextPromos] = await Promise.all([
+    async (tokenOverride?: string | null, roleOverride?: AdminRole) => {
+      const effectiveRole = roleOverride ?? adminRole;
+      const [nextStats, nextProducts, nextPromos, nextUsers] = await Promise.all([
         apiRequest<DashboardStats>('/api/admin/stats', {}, tokenOverride),
         apiRequest<Product[]>('/api/admin/products', {}, tokenOverride),
         apiRequest<Promo[]>('/api/admin/promos', {}, tokenOverride),
+        effectiveRole === 'admin'
+          ? apiRequest<AdminUser[]>('/api/admin/users', {}, tokenOverride)
+          : Promise.resolve<AdminUser[]>([]),
       ]);
       setStats(nextStats);
       setProducts(nextProducts);
       setPromos(nextPromos);
+      setUsers(nextUsers);
       setStockDrafts(
         Object.fromEntries(nextProducts.map((product) => [product.id, product.stock])),
       );
@@ -170,7 +202,7 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
         setStorageMode(nextStats.storageMode);
       }
     },
-    [apiRequest],
+    [adminRole, apiRequest],
   );
 
   useEffect(() => {
@@ -178,15 +210,17 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
     apiRequest<SessionResponse>('/api/auth/session')
       .then(async (session) => {
         if (!active) return;
+        const nextRole: AdminRole = session.role === 'staff' ? 'staff' : 'admin';
         setAuthenticated(session.authenticated);
         setAdminEmail(session.email);
+        setAdminRole(nextRole);
         setStorageMode(session.storageMode);
 
         if (session.authenticated) {
           if (window.location.pathname === '/admin/login') {
             syncRoute('/admin', true);
           }
-          await loadAdminData();
+          await loadAdminData(undefined, nextRole);
         } else if (window.location.pathname !== '/admin/login') {
           syncRoute('/admin/login', true);
         }
@@ -209,19 +243,24 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
     setBusy(true);
     setError('');
     try {
-      const result = await apiRequest<{ authenticated: boolean; email: string; token: string }>(
-        '/api/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email, password }),
-        },
-      );
+      const result = await apiRequest<{
+        authenticated: boolean;
+        email: string;
+        role: AdminRole;
+        token: string;
+      }>('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      });
+      const nextRole: AdminRole = result.role === 'staff' ? 'staff' : 'admin';
       setAuthToken(result.token);
       setAdminEmail(result.email);
+      setAdminRole(nextRole);
       setAuthenticated(true);
+      setTab((current) => (current === 'users' && nextRole !== 'admin' ? 'dashboard' : current));
       setPassword('');
       syncRoute('/admin', false);
-      await loadAdminData(result.token);
+      await loadAdminData(result.token, nextRole);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Login gagal.');
       setAuthenticated(false);
@@ -238,7 +277,9 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
       setAuthenticated(false);
       setAuthToken(null);
       setAdminEmail(null);
+      setAdminRole('admin');
       setStats(null);
+      setUsers([]);
       syncRoute('/admin/login', false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Gagal logout.');
@@ -364,6 +405,46 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
       await loadAdminData();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Promo gagal dihapus.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveUser = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!userForm) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(
+        editingUserId ? `/api/admin/users/${editingUserId}` : '/api/admin/users',
+        {
+          method: editingUserId ? 'PUT' : 'POST',
+          body: JSON.stringify(userForm),
+        },
+      );
+      setUserForm(null);
+      setEditingUserId(null);
+      setShowUserPassword(false);
+      setNotice('Pengguna berhasil disimpan.');
+      await loadAdminData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Pengguna gagal disimpan.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteUser = async (user: AdminUser) => {
+    if (!window.confirm(`Hapus akun "${user.email}"?`)) return;
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest(`/api/admin/users/${user.id}`, { method: 'DELETE' });
+      setNotice(`Pengguna "${user.email}" berhasil dihapus.`);
+      await loadAdminData();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Pengguna gagal dihapus.');
     } finally {
       setBusy(false);
     }
@@ -545,6 +626,9 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
     { id: 'dashboard', label: 'Statistik', icon: <BarChart3 size={17} /> },
     { id: 'products', label: 'Produk & Stok', icon: <Boxes size={17} /> },
     { id: 'promos', label: 'Promo', icon: <Megaphone size={17} /> },
+    ...(adminRole === 'admin'
+      ? [{ id: 'users' as const, label: 'Pengguna', icon: <Users size={17} /> }]
+      : []),
   ];
 
   return (
@@ -989,6 +1073,106 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
             </div>
           </section>
         )}
+
+        {tab === 'users' && adminRole === 'admin' && (
+          <section className="mt-6">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <h2 className="font-display text-xl font-bold">Kelola Pengguna</h2>
+                <p className="mt-1 text-sm text-[#667085]">
+                  Tambah, ubah, atau hapus akun yang dapat masuk ke dashboard CMS toko.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingUserId(null);
+                  setUserForm({ ...emptyUser });
+                  setShowUserPassword(false);
+                  setError('');
+                }}
+                className={buttonClass}
+              >
+                <UserPlus size={17} />
+                <span>Tambah User</span>
+              </button>
+            </div>
+
+            <div className="mt-5 grid gap-3">
+              {users.map((user) => {
+                const isSelf = user.email === adminEmail;
+                return (
+                  <article
+                    key={user.id}
+                    className="flex flex-wrap items-center gap-3 rounded-xl border border-[#E4E7EC] bg-white p-4"
+                  >
+                    <div className="min-w-[200px] flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-bold text-[#14171A]">{user.email}</h3>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                            user.role === 'admin'
+                              ? 'bg-[#C8102E]/10 text-[#C8102E]'
+                              : 'bg-[#F2F4F7] text-[#344054]'
+                          }`}
+                        >
+                          {user.role === 'admin' ? 'Admin' : 'Staf'}
+                        </span>
+                        {isSelf && (
+                          <span className="rounded-full bg-green-50 px-2.5 py-0.5 text-[11px] font-semibold text-green-700">
+                            Sedang login
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs text-[#667085]">
+                        Dibuat:{' '}
+                        {new Date(user.createdAt).toLocaleDateString('id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                        })}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      aria-label={`Edit user ${user.email}`}
+                      onClick={() => {
+                        setEditingUserId(user.id);
+                        setUserForm({
+                          email: user.email,
+                          password: '',
+                          role: user.role,
+                        });
+                        setShowUserPassword(false);
+                        setError('');
+                      }}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#D0D5DD] hover:bg-[#F9FAFB] cursor-pointer"
+                    >
+                      <Pencil size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || isSelf}
+                      title={isSelf ? 'Akun yang sedang login tidak dapat dihapus' : `Hapus ${user.email}`}
+                      aria-label={`Hapus user ${user.email}`}
+                      onClick={() => deleteUser(user)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </article>
+                );
+              })}
+
+              {users.length === 0 && (
+                <p className="rounded-xl border border-dashed border-[#D0D5DD] bg-white p-8 text-center text-sm text-[#667085]">
+                  Belum ada pengguna terdaftar di database.
+                </p>
+              )}
+            </div>
+          </section>
+        )}
       </main>
 
       {productForm && (
@@ -1239,6 +1423,107 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
               </button>
               <button type="submit" disabled={busy} className={buttonClass}>
                 {busy ? 'Menyimpan...' : 'Simpan Promo'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {userForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#14171A]/50 p-4">
+          <form
+            onSubmit={saveUser}
+            className="my-auto w-full max-w-md rounded-2xl bg-white p-5 shadow-xl sm:p-7"
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="font-display text-xl font-bold">
+                {editingUserId ? 'Edit Pengguna' : 'Tambah Pengguna'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup form"
+                onClick={() => setUserForm(null)}
+                className="rounded-lg p-2 hover:bg-[#F2F4F7] cursor-pointer"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <label className="block text-sm font-medium text-[#344054]">
+              Email
+              <input
+                type="email"
+                required
+                value={userForm.email}
+                onChange={(event) =>
+                  setUserForm((form) =>
+                    form ? { ...form, email: event.target.value } : form,
+                  )
+                }
+                placeholder="nama@tokomamabagas.com"
+                className={fieldClass}
+              />
+            </label>
+
+            <label className="mt-4 block text-sm font-medium text-[#344054]">
+              Peran
+              <select
+                value={userForm.role}
+                onChange={(event) =>
+                  setUserForm((form) =>
+                    form
+                      ? { ...form, role: event.target.value as AdminRole }
+                      : form,
+                  )
+                }
+                className={fieldClass}
+              >
+                <option value="staff">Staf (Produk, Stok, Promo &amp; Statistik)</option>
+                <option value="admin">Admin (Akses penuh termasuk Pengguna)</option>
+              </select>
+            </label>
+
+            <label className="mt-4 block text-sm font-medium text-[#344054]">
+              {editingUserId ? 'Password Baru (Opsional)' : 'Password'}
+              <div className="relative mt-1">
+                <input
+                  type={showUserPassword ? 'text' : 'password'}
+                  required={!editingUserId}
+                  minLength={editingUserId ? undefined : 8}
+                  value={userForm.password}
+                  onChange={(event) =>
+                    setUserForm((form) =>
+                      form ? { ...form, password: event.target.value } : form,
+                    )
+                  }
+                  placeholder={
+                    editingUserId
+                      ? 'Kosongkan jika tidak mengubah password'
+                      : 'Minimal 8 karakter'
+                  }
+                  className="h-10 w-full rounded-lg border border-[#D0D5DD] bg-white pr-10 pl-3 text-sm text-[#14171A] focus:border-[#C8102E] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowUserPassword((prev) => !prev)}
+                  aria-label={showUserPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+                  className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-[#667085] hover:text-[#14171A] cursor-pointer"
+                >
+                  {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </label>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setUserForm(null)}
+                className="min-h-10 rounded-lg border border-[#D0D5DD] px-4 text-sm font-semibold cursor-pointer"
+              >
+                Batal
+              </button>
+              <button type="submit" disabled={busy} className={buttonClass}>
+                {busy ? 'Menyimpan...' : 'Simpan Pengguna'}
               </button>
             </div>
           </form>
