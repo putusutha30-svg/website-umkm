@@ -1,6 +1,6 @@
 import type { Product } from '../data/products';
 
-export const DEFAULT_STORE_WA = '+62 858-8254-0502';
+export const DEFAULT_STORE_WA = '+62 815-1459-3731';
 
 export interface CartItem {
   product: Product;

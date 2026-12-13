@@ -7,7 +7,7 @@ import { LocationSection } from './components/LocationSection';
 import { CartDrawer } from './components/CartDrawer';
 import AdminPage from './components/AdminPage';
 
-const STORAGE_WA_KEY = 'mama_bagas_store_wa';
+const STORAGE_WA_KEY = 'mama_bagas_store_wa_v2';
 
 interface Promo {
   id: string;
@@ -16,7 +16,11 @@ interface Promo {
   discount: string;
 }
 
-function Storefront() {
+interface StorefrontProps {
+  onNavigate: (path: string) => void;
+}
+
+function Storefront({ onNavigate }: StorefrontProps) {
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>('Semua');
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
   const [promos, setPromos] = useState<Promo[]>([]);
@@ -219,7 +223,16 @@ function Storefront() {
 
       <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-[#E4E7EC] bg-white py-5 text-xs text-[#525C66]">
         <span>Toko Mama Bagas · Air Mineral Kemasan, Isi Ulang &amp; Gas Elpiji 3 kg</span>
-        <a href="/admin" className="text-[#7F8994] underline-offset-2 hover:underline">Admin</a>
+        <a
+          href="/admin/login"
+          onClick={(e) => {
+            e.preventDefault();
+            onNavigate('/admin/login');
+          }}
+          className="text-[#7F8994] underline-offset-2 hover:underline"
+        >
+          Admin
+        </a>
       </footer>
 
       {/* Compact Mobile Bottom Bar (shown only when cart has items) */}
@@ -254,7 +267,27 @@ function Storefront() {
 }
 
 export function App() {
-  return window.location.pathname.startsWith('/admin') ? <AdminPage /> : <Storefront />;
+  const [pathname, setPathname] = useState(() => window.location.pathname);
+
+  useEffect(() => {
+    const handlePopState = () => setPathname(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigate = (nextPath: string) => {
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState(null, '', nextPath);
+      setPathname(nextPath);
+      window.scrollTo(0, 0);
+    }
+  };
+
+  return pathname.startsWith('/admin') ? (
+    <AdminPage onNavigate={navigate} />
+  ) : (
+    <Storefront onNavigate={navigate} />
+  );
 }
 
 export default App;

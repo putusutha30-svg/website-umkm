@@ -1,28 +1,31 @@
 # CMS Toko Mama Bagas
 
-CMS ini menggunakan Neon untuk data produk, stok, promo, dan kunjungan landing page. Gambar produk yang diunggah admin disimpan di Cloudinary. Tidak ada endpoint atau halaman pendaftaran; akun admin dikonfigurasi melalui environment server.
+CMS ini menggunakan Neon PostgreSQL (`@neondatabase/serverless`) untuk data produk, stok, promo, kunjungan landing page, dan akun admin. Saat `NEON_DATABASE_URL` belum diisi, server otomatis memakai penyimpanan sementara di memori agar pratinjau langsung berjalan.
 
-## Konfigurasi
+## Struktur SQL & Akun Demo
 
-Salin `.env.example` menjadi `.env`, lalu isi:
+Skema tabel lengkap dan 1 akun demo tersedia di `schema.sql`:
+- `products`
+- `promos`
+- `landing_page_views`
+- `admin_users`
 
-- `NEON_DATABASE_URL`: connection string database Neon.
-- `ADMIN_EMAIL` dan `ADMIN_PASSWORD`: satu kredensial admin untuk login di `/admin`.
-- `SESSION_SECRET`: string acak panjang untuk menandatangani cookie sesi.
-- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: kredensial Cloudinary.
-- `VITE_GOOGLE_MAPS_API_KEY`: tetap digunakan oleh peta landing page.
+Tabel dan data awal (`shared/products.json` serta akun demo saat `ADMIN_EMAIL`/`ADMIN_PASSWORD` belum diset) dibuat otomatis saat server terhubung ke Neon, atau bisa dijalankan manual lewat `schema.sql`.
 
-Jangan publikasikan file `.env` atau variabel rahasia Cloudinary/Neon di frontend. Tabel database dibuat otomatis saat API pertama kali mengakses Neon; katalog awal juga dimasukkan jika tabel produk masih kosong.
+## Konfigurasi Produksi
 
-## Menjalankan lokal
+Atur environment variable berikut sebelum deploy:
+- `NEON_DATABASE_URL`: connection string database Neon PostgreSQL.
+- `ADMIN_EMAIL` & `ADMIN_PASSWORD`: kredensial admin produksi untuk login `/admin/login` (otomatis menggantikan akun demo).
+- `SESSION_SECRET`: secret panjang untuk tanda tangan sesi.
+- `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`: opsional untuk upload gambar permanen ke Cloudinary.
 
-Jalankan server API dan frontend di dua terminal:
+## Menjalankan Aplikasi
+
+Frontend Vite dan Express API berjalan dalam satu server di port `3000`:
 
 ```sh
-npm start
 npm run dev
 ```
 
-Server API berjalan di port `3001` (atau `PORT` yang disediakan platform), dan Vite meneruskan request `/api` ke server tersebut. Untuk produksi, jalankan `npm start` setelah `npm run build`.
-
-Statistik mencatat jumlah pemuatan landing page, bukan pengunjung unik. Stok dikelola manual dari CMS dan tidak otomatis berkurang saat pelanggan membuat pesanan WhatsApp.
+Untuk produksi setelah `npm run build`, jalankan `npm start`.

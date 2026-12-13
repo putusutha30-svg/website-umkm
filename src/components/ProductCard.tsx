@@ -11,6 +11,12 @@ interface ProductCardProps {
   onQuickOrder: (product: Product) => void;
 }
 
+function isSafeImageSrc(src: string): boolean {
+  return src.startsWith('/') && !src.startsWith('//')
+    ? true
+    : /^https?:\/\//i.test(src);
+}
+
 export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   quantity,
@@ -20,19 +26,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 }) => {
   const [imgError, setImgError] = useState(false);
   const soldOut = product.stock <= 0;
+  const validImage = !imgError && isSafeImageSrc(product.image);
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E4E7EC] bg-white transition-all duration-150 hover:border-[#CBD5E1] hover:shadow-sm">
       {/* Foto Produk */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F5F6F8]">
-        {!imgError ? (
+      <div className="relative aspect-[4/3] w-full overflow-hidden border-b border-[#F0F2F5] bg-white p-2">
+        {validImage ? (
           <img
             src={product.image}
             alt={product.imageAlt}
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className={`h-full w-full object-cover ${soldOut ? 'grayscale' : ''}`}
+            className={`h-full w-full object-contain ${soldOut ? 'grayscale' : ''}`}
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] p-4 text-center">
