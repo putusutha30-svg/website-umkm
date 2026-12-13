@@ -1,18 +1,4 @@
-export interface DefaultProductRecord {
-  id: string;
-  name: string;
-  brand: string;
-  category: string;
-  packInfo: string;
-  volume: string;
-  price: number;
-  image: string;
-  imageAlt: string;
-  stock: number;
-  featured?: boolean;
-}
-
-export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
+export const DEFAULT_PRODUCTS = [
   {
     id: 'gas-3kg',
     name: 'Gas Elpiji 3 kg',
@@ -49,6 +35,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 50000,
     image: '/products/le-minerale-600ml.jpeg',
     imageAlt: 'Le Minerale botol dalam kemasan dus',
+    featured: false,
     stock: 12,
   },
   {
@@ -74,6 +61,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 37000,
     image: '/products/product_bottled_case_1797082960148.jpg',
     imageAlt: 'Vit Jumbo botol 1,5 liter kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -99,6 +87,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 34000,
     image: '/products/product_bottled_case_1797082960148.jpg',
     imageAlt: 'Vit Botol Mini 350 ml kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -111,6 +100,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 24000,
     image: '/products/product_bottled_case_1797082960148.jpg',
     imageAlt: 'Vit Botol Moksa 220 ml kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -123,6 +113,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 24000,
     image: '/products/product_cup_water_1797082962294.jpg',
     imageAlt: 'Vit Air Mineral kemasan gelas dalam dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -135,6 +126,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 20000,
     image: '/products/cleo-botol-mini.jpeg',
     imageAlt: 'CLEO Botol Mini kemasan dus',
+    featured: false,
     stock: 12,
   },
   {
@@ -147,6 +139,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 18000,
     image: '/products/product_cup_water_1797082962294.jpg',
     imageAlt: 'FIOKE Air Mineral kemasan gelas dalam dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -159,6 +152,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 20000,
     image: '/products/product_cup_water_1797082962294.jpg',
     imageAlt: 'ELANA Air Mineral kemasan gelas dalam dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -171,6 +165,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 26000,
     image: '/products/product_bottled_case_1797082960148.jpg',
     imageAlt: 'AQUVIVA botol 700 ml kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -183,6 +178,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 25000,
     image: '/products/product_bottled_case_1797082960148.jpg',
     imageAlt: 'AQUVIVA botol mini kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -208,6 +204,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 60000,
     image: '/products/aqua-15l.jpeg',
     imageAlt: 'AQUA botol 1,5 liter dalam kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -220,6 +217,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 50000,
     image: '/products/aqua-600ml.jpeg',
     imageAlt: 'AQUA botol 600 ml dalam kemasan dus',
+    featured: false,
     stock: 10,
   },
   {
@@ -232,6 +230,7 @@ export const DEFAULT_PRODUCTS: DefaultProductRecord[] = [
     price: 27000,
     image: '/products/aqua-cube-220ml.jpeg',
     imageAlt: 'AQUA Cube 220 ml dalam kemasan dus',
+    featured: false,
     stock: 10,
   },
 ];

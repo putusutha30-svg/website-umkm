@@ -6,54 +6,10 @@ import {
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
-import express, { type NextFunction, type Request, type Response } from 'express';
+import express from 'express';
 import { neon } from '@neondatabase/serverless';
 import { v2 as cloudinary } from 'cloudinary';
-import { DEFAULT_PRODUCTS, type DefaultProductRecord } from '../shared/defaultProducts.ts';
-
-type ProductRecord = DefaultProductRecord & { featured: boolean };
-
-interface PromoRecord {
-  id: string;
-  title: string;
-  description: string;
-  discount: string;
-  active: boolean;
-  startsAt: string | null;
-  endsAt: string | null;
-}
-
-type AdminRole = 'admin' | 'staff';
-
-interface AdminUserRecord {
-  id: string;
-  email: string;
-  passwordHash: string;
-  role: AdminRole;
-  createdAt: string;
-}
-
-interface PublicAdminUser {
-  id: string;
-  email: string;
-  role: AdminRole;
-  createdAt: string;
-}
-
-interface SessionPayload {
-  email: string;
-  role: AdminRole;
-  expiresAt: number;
-}
-
-interface SessionResult {
-  session: SessionPayload;
-  authMethod: 'bearer' | 'cookie';
-}
-
-interface HttpError extends Error {
-  status?: number;
-}
+import { DEFAULT_PRODUCTS } from './_products.js';
 
 const app = express();
 const api = express.Router();
@@ -61,15 +17,15 @@ const SESSION_COOKIE = 'mama_bagas_session';
 const SESSION_DURATION_MS = 8 * 60 * 60 * 1000;
 const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || randomBytes(32).toString('hex');
 
-function normalizeEnvConnectionString(raw: string | undefined): string | null {
+function normalizeEnvConnectionString(raw) {
   if (!raw) return null;
   const trimmed = raw.trim().replace(/^['"]|['"]$/g, '');
   return trimmed || null;
 }
 
-let sqlInitError: string | null = null;
+let sqlInitError = null;
 const neonUrl = normalizeEnvConnectionString(process.env.NEON_DATABASE_URL);
-let sql: ReturnType<typeof neon> | null = null;
+let sql = null;
 if (neonUrl) {
   try {
     sql = neon(neonUrl);
@@ -80,21 +36,21 @@ if (neonUrl) {
   }
 }
 
-const loginAttempts = new Map<string, { count: number; resetAt: number }>();
-let databaseReady: Promise<void> | undefined;
+const loginAttempts = new Map();
+let databaseReady;
 
 const DEMO_ADMIN_EMAIL = 'admin@tokomamabagas.com';
 const DEMO_ADMIN_PASSWORD_HASH =
   'b77836aed9cebdea357ff5e96dc1b687:b8edee848293c4a6e8a62c1c91849c2f063814617523e4349aa042feee08e07474f975074feaac33ca0fc2091c3f43152a7ab4b7d11440e950e9d8a482a47f26';
 
 // In-memory store fallback when NEON_DATABASE_URL is not configured yet (e.g., preview)
-const memoryProducts: ProductRecord[] = DEFAULT_PRODUCTS.map((p) => ({
+const memoryProducts = DEFAULT_PRODUCTS.map((p) => ({
   ...p,
   featured: Boolean(p.featured),
 }));
-const memoryPromos: PromoRecord[] = [];
-const memoryViews: number[] = [];
-const memoryAdminUsers: AdminUserRecord[] = [
+const memoryPromos = [];
+const memoryViews = [];
+const memoryAdminUsers = [
   {
     id: 'demo-admin',
     email: DEMO_ADMIN_EMAIL,
@@ -103,29 +59,29 @@ const memoryAdminUsers: AdminUserRecord[] = [
     createdAt: new Date(0).toISOString(),
   },
 ];
-const memoryUploads = new Map<string, { mimeType: string; buffer: Buffer }>();
+const memoryUploads = new Map();
 
 app.set('trust proxy', 1);
 app.use(express.json({ limit: '11mb' }));
 
-function isHttpsRequest(req: Request): boolean {
-  return req.secure || req.headers['x-forwarded-proto'] === 'https';
+function isHttpsRequest(req) {
+  return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
 }
 
-function getEnvAdmin(): { email: string; password: string } | null {
+function getEnvAdmin() {
   const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = process.env.ADMIN_PASSWORD;
   if (!email || !password) return null;
   return { email, password };
 }
 
-function hashPassword(password: string): string {
+function hashPassword(password) {
   const salt = randomBytes(16).toString('hex');
   const derived = scryptSync(password, salt, 64).toString('hex');
   return `${salt}:${derived}`;
 }
 
-function verifyPasswordHash(password: string, storedHash: string): boolean {
+function verifyPasswordHash(password, storedHash) {
   const [salt, keyHex] = storedHash.split(':');
   if (!salt || !keyHex) return false;
   try {
@@ -137,7 +93,7 @@ function verifyPasswordHash(password: string, storedHash: string): boolean {
   }
 }
 
-function safeEqual(left: string, right: string): boolean {
+function safeEqual(left, right) {
   const leftHash = createHash('sha256').update(left).digest();
   const rightHash = createHash('sha256').update(right).digest();
   return timingSafeEqual(leftHash, rightHash);
@@ -145,7 +101,7 @@ function safeEqual(left: string, right: string): boolean {
 
 async function ensureDatabase() {
   if (!sql) {
-    const error: HttpError = new Error(sqlInitError || 'NEON_DATABASE_URL belum dikonfigurasi.');
+    const error = new Error(sqlInitError || 'NEON_DATABASE_URL belum dikonfigurasi.');
     error.status = 503;
     throw error;
   }
@@ -199,9 +155,7 @@ async function ensureDatabase() {
         )
       `;
 
-      const [{ count }] = (await dbClient`SELECT COUNT(*)::int AS count FROM products`) as Array<{
-        count: number;
-      }>;
+      const [{ count }] = await dbClient`SELECT COUNT(*)::int AS count FROM products`;
       if (count === 0) {
         for (const product of DEFAULT_PRODUCTS) {
           await dbClient`
@@ -223,7 +177,7 @@ async function ensureDatabase() {
           ON CONFLICT (email) DO NOTHING
         `;
       }
-    })().catch((error: unknown) => {
+    })().catch((error) => {
       databaseReady = undefined;
       throw error;
     });
@@ -233,36 +187,30 @@ async function ensureDatabase() {
   return sql;
 }
 
-async function findAdminUserByEmail(email: string): Promise<AdminUserRecord | null> {
+async function findAdminUserByEmail(email) {
   if (!sql) {
     return memoryAdminUsers.find((user) => user.email === email) ?? null;
   }
   const db = await ensureDatabase();
-  const rows = (await db`
+  const rows = await db`
     SELECT id, email, password_hash, role, created_at
     FROM admin_users
     WHERE email = ${email}
     LIMIT 1
-  `) as Array<{
-    id: string;
-    email: string;
-    password_hash: string;
-    role: string;
-    created_at: string | Date;
-  }>;
+  `;
   const row = rows[0];
   return row
     ? {
-        id: row.id,
-        email: row.email,
-        passwordHash: row.password_hash,
+        id: String(row.id),
+        email: String(row.email),
+        passwordHash: String(row.password_hash),
         role: row.role === 'staff' ? 'staff' : 'admin',
         createdAt: new Date(row.created_at).toISOString(),
       }
     : null;
 }
 
-function adminUserToPublic(user: AdminUserRecord): PublicAdminUser {
+function adminUserToPublic(user) {
   return {
     id: user.id,
     email: user.email,
@@ -271,7 +219,7 @@ function adminUserToPublic(user: AdminUserRecord): PublicAdminUser {
   };
 }
 
-function adminUserFromRow(row: Record<string, unknown>): PublicAdminUser {
+function adminUserFromRow(row) {
   return {
     id: String(row.id),
     email: String(row.email),
@@ -280,18 +228,18 @@ function adminUserFromRow(row: Record<string, unknown>): PublicAdminUser {
   };
 }
 
-function signSession(email: string, role: AdminRole, expiresAt: number): string {
+function signSession(email, role, expiresAt) {
   const payload = Buffer.from(JSON.stringify({ email, role, expiresAt })).toString('base64url');
   const signature = createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
   return `${payload}.${signature}`;
 }
 
-function verifyToken(token: string): SessionPayload | null {
+function verifyToken(token) {
   const [payload, signature] = token.split('.');
   if (!payload || !signature) return null;
 
   const expected = createHmac('sha256', SESSION_SECRET).update(payload).digest();
-  let actual: Buffer;
+  let actual;
   try {
     actual = Buffer.from(signature, 'base64url');
   } catch {
@@ -302,7 +250,7 @@ function verifyToken(token: string): SessionPayload | null {
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SessionPayload;
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (parsed.expiresAt <= Date.now() || typeof parsed.email !== 'string') {
       return null;
     }
@@ -316,7 +264,7 @@ function verifyToken(token: string): SessionPayload | null {
   }
 }
 
-function readSession(req: Request): SessionResult | null {
+function readSession(req) {
   const authHeader = req.headers.authorization;
   if (typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
     const bearerToken = authHeader.slice(7).trim();
@@ -338,7 +286,7 @@ function readSession(req: Request): SessionResult | null {
   return null;
 }
 
-function isSameOriginMutation(req: Request): boolean {
+function isSameOriginMutation(req) {
   if (req.headers['x-requested-with'] === 'XMLHttpRequest') return true;
   const origin = req.headers.origin;
   const host = req.headers['x-forwarded-host'] || req.headers.host;
@@ -352,7 +300,7 @@ function isSameOriginMutation(req: Request): boolean {
   return false;
 }
 
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
+function requireAdmin(req, res, next) {
   const auth = readSession(req);
   if (!auth) {
     return res.status(401).json({ error: 'Silakan login kembali.' });
@@ -368,9 +316,9 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   return next();
 }
 
-function requireAdminRole(req: Request, res: Response, next: NextFunction) {
+function requireAdminRole(req, res, next) {
   return requireAdmin(req, res, () => {
-    const session = res.locals.session as SessionPayload | undefined;
+    const session = res.locals.session;
     if (!session || session.role !== 'admin') {
       return res.status(403).json({ error: 'Hanya akun dengan peran Admin yang dapat mengelola pengguna.' });
     }
@@ -378,7 +326,7 @@ function requireAdminRole(req: Request, res: Response, next: NextFunction) {
   });
 }
 
-function setSessionCookie(req: Request, res: Response, token: string) {
+function setSessionCookie(req, res, token) {
   const secure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE}=${token}`,
@@ -393,7 +341,7 @@ function setSessionCookie(req: Request, res: Response, token: string) {
   res.append('Set-Cookie', parts.join('; '));
 }
 
-function clearSessionCookie(req: Request, res: Response) {
+function clearSessionCookie(req, res) {
   const secure = isHttpsRequest(req);
   const parts = [
     `${SESSION_COOKIE}=`,
@@ -408,7 +356,7 @@ function clearSessionCookie(req: Request, res: Response) {
   res.append('Set-Cookie', parts.join('; '));
 }
 
-function checkRateLimit(req: Request, res: Response): { address: string; ok: boolean } {
+function checkRateLimit(req, res) {
   const now = Date.now();
   const address = req.ip || 'unknown';
   const attempts = loginAttempts.get(address) || { count: 0, resetAt: now + 15 * 60 * 1000 };
@@ -423,14 +371,14 @@ function checkRateLimit(req: Request, res: Response): { address: string; ok: boo
   return { address, ok: true };
 }
 
-function recordFailedAttempt(address: string) {
+function recordFailedAttempt(address) {
   const now = Date.now();
   const attempts = loginAttempts.get(address) || { count: 0, resetAt: now + 15 * 60 * 1000 };
   attempts.count += 1;
   loginAttempts.set(address, attempts);
 }
 
-function productFromRow(row: Record<string, unknown>): ProductRecord {
+function productFromRow(row) {
   return {
     id: String(row.id),
     name: String(row.name),
@@ -446,7 +394,7 @@ function productFromRow(row: Record<string, unknown>): ProductRecord {
   };
 }
 
-function promoFromRow(row: Record<string, unknown>): PromoRecord {
+function promoFromRow(row) {
   return {
     id: String(row.id),
     title: String(row.title),
@@ -458,7 +406,7 @@ function promoFromRow(row: Record<string, unknown>): PromoRecord {
   };
 }
 
-function isSafeImageUrl(value: string): boolean {
+function isSafeImageUrl(value) {
   const trimmed = value.trim();
   if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
   try {
@@ -469,7 +417,7 @@ function isSafeImageUrl(value: string): boolean {
   }
 }
 
-function defaultProductImageForCategory(category: string): string {
+function defaultProductImageForCategory(category) {
   switch (category) {
     case 'Galon & Isi Ulang':
       return '/products/product_gallon_water_1797082961058.jpg';
@@ -482,12 +430,12 @@ function defaultProductImageForCategory(category: string): string {
   }
 }
 
-function resolveProductImage(image: unknown, category: string): string {
+function resolveProductImage(image, category) {
   const trimmed = typeof image === 'string' ? image.trim() : '';
   return trimmed || defaultProductImageForCategory(category);
 }
 
-function validateProduct(body: Record<string, unknown> | undefined): string | null {
+function validateProduct(body) {
   const required = ['name', 'brand', 'category', 'packInfo', 'volume', 'imageAlt'];
   if (!body || required.some((key) => typeof body[key] !== 'string' || !String(body[key]).trim())) {
     return 'Lengkapi semua informasi produk.';
@@ -510,7 +458,7 @@ function validateProduct(body: Record<string, unknown> | undefined): string | nu
   return null;
 }
 
-function validatePromo(body: Record<string, unknown> | undefined): string | null {
+function validatePromo(body) {
   if (!body || typeof body.title !== 'string' || !body.title.trim()) {
     return 'Judul promo wajib diisi.';
   }
@@ -541,7 +489,7 @@ function buildMemoryStats() {
   const now = new Date();
   const todayStr = now.toISOString().slice(0, 10);
   const sevenDaysAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const dayBuckets = new Map<string, number>();
+  const dayBuckets = new Map();
 
   for (let i = 6; i >= 0; i -= 1) {
     const d = new Date(now);
@@ -566,7 +514,7 @@ function buildMemoryStats() {
     products: memoryProducts.length,
     outOfStock: memoryProducts.filter((p) => p.stock === 0).length,
     activePromos: memoryPromos.filter((p) => p.active).length,
-    storageMode: 'memory' as const,
+    storageMode: 'memory',
   };
 }
 
@@ -644,9 +592,7 @@ api.get('/products', async (_req, res, next) => {
   try {
     if (!sql) return res.json(memoryProducts);
     const db = await ensureDatabase();
-    const rows = (await db`SELECT * FROM products ORDER BY created_at ASC`) as Array<
-      Record<string, unknown>
-    >;
+    const rows = await db`SELECT * FROM products ORDER BY created_at ASC`;
     return res.json(rows.map(productFromRow));
   } catch (error) {
     return next(error);
@@ -666,13 +612,13 @@ api.get('/promos', async (_req, res, next) => {
       return res.json(active);
     }
     const db = await ensureDatabase();
-    const rows = (await db`
+    const rows = await db`
       SELECT * FROM promos
       WHERE active = TRUE
         AND (starts_at IS NULL OR starts_at <= NOW())
         AND (ends_at IS NULL OR ends_at >= NOW())
       ORDER BY created_at DESC
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.json(rows.map(promoFromRow));
   } catch (error) {
     return next(error);
@@ -692,14 +638,14 @@ api.get('/admin/stats', requireAdmin, async (_req, res, next) => {
   try {
     if (!sql) return res.json(buildMemoryStats());
     const db = await ensureDatabase();
-    const [views] = (await db`
+    const [views] = await db`
       SELECT
         COUNT(*)::int AS total,
         COUNT(*) FILTER (WHERE viewed_at >= CURRENT_DATE)::int AS today,
         COUNT(*) FILTER (WHERE viewed_at >= NOW() - INTERVAL '7 days')::int AS last_seven_days
       FROM landing_page_views
-    `) as Array<{ total: number; today: number; last_seven_days: number }>;
-    const days = (await db`
+    `;
+    const days = await db`
       SELECT TO_CHAR(calendar.day, 'YYYY-MM-DD') AS day, COALESCE(daily.views, 0)::int AS views
       FROM GENERATE_SERIES(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, INTERVAL '1 day') AS calendar(day)
       LEFT JOIN (
@@ -709,15 +655,15 @@ api.get('/admin/stats', requireAdmin, async (_req, res, next) => {
         GROUP BY view_day
       ) daily ON daily.view_day = calendar.day
       ORDER BY calendar.day
-    `) as Array<{ day: string; views: number }>;
-    const [inventory] = (await db`
+    `;
+    const [inventory] = await db`
       SELECT COUNT(*)::int AS products,
              COUNT(*) FILTER (WHERE stock = 0)::int AS out_of_stock
       FROM products
-    `) as Array<{ products: number; out_of_stock: number }>;
-    const [promos] = (await db`
+    `;
+    const [promos] = await db`
       SELECT COUNT(*)::int AS active FROM promos WHERE active = TRUE
-    `) as Array<{ active: number }>;
+    `;
     return res.json({
       views: { today: views.today, lastSevenDays: views.last_seven_days, total: views.total, days },
       products: inventory.products,
@@ -734,9 +680,7 @@ api.get('/admin/products', requireAdmin, async (_req, res, next) => {
   try {
     if (!sql) return res.json(memoryProducts);
     const db = await ensureDatabase();
-    const rows = (await db`SELECT * FROM products ORDER BY created_at ASC`) as Array<
-      Record<string, unknown>
-    >;
+    const rows = await db`SELECT * FROM products ORDER BY created_at ASC`;
     return res.json(rows.map(productFromRow));
   } catch (error) {
     return next(error);
@@ -745,11 +689,11 @@ api.get('/admin/products', requireAdmin, async (_req, res, next) => {
 
 api.post('/admin/products', requireAdmin, async (req, res, next) => {
   try {
-    const error = validateProduct(req.body as Record<string, unknown>);
+    const error = validateProduct(req.body);
     if (error) return res.status(400).json({ error });
 
     const category = String(req.body.category);
-    const product: ProductRecord = {
+    const product = {
       id: randomUUID(),
       name: String(req.body.name).trim(),
       brand: String(req.body.brand).trim(),
@@ -769,7 +713,7 @@ api.post('/admin/products', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       INSERT INTO products
         (id, name, brand, category, pack_info, volume, price, image, image_alt, stock, featured)
       VALUES
@@ -777,7 +721,7 @@ api.post('/admin/products', requireAdmin, async (req, res, next) => {
          ${product.packInfo}, ${product.volume}, ${product.price}, ${product.image},
          ${product.imageAlt}, ${product.stock}, ${product.featured})
       RETURNING *
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.status(201).json(productFromRow(row));
   } catch (error) {
     return next(error);
@@ -786,7 +730,7 @@ api.post('/admin/products', requireAdmin, async (req, res, next) => {
 
 api.put('/admin/products/:id', requireAdmin, async (req, res, next) => {
   try {
-    const error = validateProduct(req.body as Record<string, unknown>);
+    const error = validateProduct(req.body);
     if (error) return res.status(400).json({ error });
 
     const category = String(req.body.category);
@@ -795,7 +739,7 @@ api.put('/admin/products/:id', requireAdmin, async (req, res, next) => {
     if (!sql) {
       const idx = memoryProducts.findIndex((p) => p.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Produk tidak ditemukan.' });
-      const updated: ProductRecord = {
+      const updated = {
         id: req.params.id,
         name: String(req.body.name).trim(),
         brand: String(req.body.brand).trim(),
@@ -813,7 +757,7 @@ api.put('/admin/products/:id', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       UPDATE products SET
         name = ${String(req.body.name).trim()},
         brand = ${String(req.body.brand).trim()},
@@ -828,7 +772,7 @@ api.put('/admin/products/:id', requireAdmin, async (req, res, next) => {
         updated_at = NOW()
       WHERE id = ${req.params.id}
       RETURNING *
-    `) as Array<Record<string, unknown>>;
+    `;
     if (!row) return res.status(404).json({ error: 'Produk tidak ditemukan.' });
     return res.json(productFromRow(row));
   } catch (error) {
@@ -846,9 +790,9 @@ api.delete('/admin/products/:id', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       DELETE FROM products WHERE id = ${req.params.id} RETURNING id
-    `) as Array<{ id: string }>;
+    `;
     if (!row) return res.status(404).json({ error: 'Produk tidak ditemukan.' });
     return res.status(204).end();
   } catch (error) {
@@ -860,9 +804,7 @@ api.get('/admin/promos', requireAdmin, async (_req, res, next) => {
   try {
     if (!sql) return res.json([...memoryPromos].reverse());
     const db = await ensureDatabase();
-    const rows = (await db`SELECT * FROM promos ORDER BY created_at DESC`) as Array<
-      Record<string, unknown>
-    >;
+    const rows = await db`SELECT * FROM promos ORDER BY created_at DESC`;
     return res.json(rows.map(promoFromRow));
   } catch (error) {
     return next(error);
@@ -871,10 +813,10 @@ api.get('/admin/promos', requireAdmin, async (_req, res, next) => {
 
 api.post('/admin/promos', requireAdmin, async (req, res, next) => {
   try {
-    const error = validatePromo(req.body as Record<string, unknown>);
+    const error = validatePromo(req.body);
     if (error) return res.status(400).json({ error });
 
-    const promo: PromoRecord = {
+    const promo = {
       id: randomUUID(),
       title: String(req.body.title).trim(),
       description: String(req.body.description ?? ''),
@@ -890,12 +832,12 @@ api.post('/admin/promos', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       INSERT INTO promos (id, title, description, discount, active, starts_at, ends_at)
       VALUES (${promo.id}, ${promo.title}, ${promo.description}, ${promo.discount},
               ${promo.active}, ${promo.startsAt}, ${promo.endsAt})
       RETURNING *
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.status(201).json(promoFromRow(row));
   } catch (error) {
     return next(error);
@@ -904,7 +846,7 @@ api.post('/admin/promos', requireAdmin, async (req, res, next) => {
 
 api.put('/admin/promos/:id', requireAdmin, async (req, res, next) => {
   try {
-    const error = validatePromo(req.body as Record<string, unknown>);
+    const error = validatePromo(req.body);
     if (error) return res.status(400).json({ error });
 
     const startsAt = req.body.startsAt ? new Date(String(req.body.startsAt)).toISOString() : null;
@@ -913,7 +855,7 @@ api.put('/admin/promos/:id', requireAdmin, async (req, res, next) => {
     if (!sql) {
       const idx = memoryPromos.findIndex((p) => p.id === req.params.id);
       if (idx === -1) return res.status(404).json({ error: 'Promo tidak ditemukan.' });
-      const updated: PromoRecord = {
+      const updated = {
         id: req.params.id,
         title: String(req.body.title).trim(),
         description: String(req.body.description ?? ''),
@@ -927,7 +869,7 @@ api.put('/admin/promos/:id', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       UPDATE promos SET
         title = ${String(req.body.title).trim()},
         description = ${String(req.body.description ?? '')},
@@ -938,7 +880,7 @@ api.put('/admin/promos/:id', requireAdmin, async (req, res, next) => {
         updated_at = NOW()
       WHERE id = ${req.params.id}
       RETURNING *
-    `) as Array<Record<string, unknown>>;
+    `;
     if (!row) return res.status(404).json({ error: 'Promo tidak ditemukan.' });
     return res.json(promoFromRow(row));
   } catch (error) {
@@ -956,9 +898,9 @@ api.delete('/admin/promos/:id', requireAdmin, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const [row] = (await db`
+    const [row] = await db`
       DELETE FROM promos WHERE id = ${req.params.id} RETURNING id
-    `) as Array<{ id: string }>;
+    `;
     if (!row) return res.status(404).json({ error: 'Promo tidak ditemukan.' });
     return res.status(204).end();
   } catch (error) {
@@ -972,9 +914,9 @@ api.get('/admin/users', requireAdminRole, async (_req, res, next) => {
       return res.json(memoryAdminUsers.map(adminUserToPublic));
     }
     const db = await ensureDatabase();
-    const rows = (await db`
+    const rows = await db`
       SELECT id, email, role, created_at FROM admin_users ORDER BY created_at ASC
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.json(rows.map(adminUserFromRow));
   } catch (error) {
     return next(error);
@@ -985,7 +927,7 @@ api.post('/admin/users', requireAdminRole, async (req, res, next) => {
   try {
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const role: AdminRole = req.body?.role === 'staff' ? 'staff' : 'admin';
+    const role = req.body?.role === 'staff' ? 'staff' : 'admin';
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return res.status(400).json({ error: 'Masukkan email pengguna yang valid.' });
@@ -1009,7 +951,7 @@ api.post('/admin/users', requireAdminRole, async (req, res, next) => {
       if (memoryAdminUsers.some((user) => user.email === email)) {
         return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
       }
-      const created: AdminUserRecord = {
+      const created = {
         id,
         email,
         passwordHash,
@@ -1021,18 +963,16 @@ api.post('/admin/users', requireAdminRole, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const existing = (await db`SELECT id FROM admin_users WHERE email = ${email} LIMIT 1`) as Array<{
-      id: string;
-    }>;
+    const existing = await db`SELECT id FROM admin_users WHERE email = ${email} LIMIT 1`;
     if (existing.length > 0) {
       return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
     }
 
-    const [row] = (await db`
+    const [row] = await db`
       INSERT INTO admin_users (id, email, password_hash, role)
       VALUES (${id}, ${email}, ${passwordHash}, ${role})
       RETURNING id, email, role, created_at
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.status(201).json(adminUserFromRow(row));
   } catch (error) {
     return next(error);
@@ -1041,7 +981,7 @@ api.post('/admin/users', requireAdminRole, async (req, res, next) => {
 
 api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
   try {
-    const session = res.locals.session as SessionPayload;
+    const session = res.locals.session;
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
@@ -1053,7 +993,7 @@ api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
     if (req.body?.role !== 'admin' && req.body?.role !== 'staff') {
       return res.status(400).json({ error: 'Peran pengguna harus admin atau staff.' });
     }
-    const role: AdminRole = req.body.role;
+    const role = req.body.role;
 
     const envAdmin = getEnvAdmin();
     if (envAdmin && envAdmin.email === email) {
@@ -1080,7 +1020,7 @@ api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
         }
       }
 
-      const updated: AdminUserRecord = {
+      const updated = {
         ...target,
         email,
         role,
@@ -1091,21 +1031,15 @@ api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const existingRows = (await db`
+    const existingRows = await db`
       SELECT id, email, password_hash, role, created_at FROM admin_users WHERE id = ${req.params.id} LIMIT 1
-    `) as Array<{
-      id: string;
-      email: string;
-      password_hash: string;
-      role: string;
-      created_at: string | Date;
-    }>;
+    `;
     const target = existingRows[0];
     if (!target) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
 
-    const duplicate = (await db`
+    const duplicate = await db`
       SELECT id FROM admin_users WHERE email = ${email} AND id <> ${req.params.id} LIMIT 1
-    `) as Array<{ id: string }>;
+    `;
     if (duplicate.length > 0) {
       return res.status(409).json({ error: 'Email pengguna sudah terdaftar.' });
     }
@@ -1114,23 +1048,23 @@ api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
       if (target.email === session.email) {
         return res.status(400).json({ error: 'Tidak dapat menurunkan peran akun yang sedang login.' });
       }
-      const [{ count }] = (await db`
+      const [{ count }] = await db`
         SELECT COUNT(*)::int AS count FROM admin_users WHERE role = 'admin' AND id <> ${req.params.id}
-      `) as Array<{ count: number }>;
+      `;
       if (count === 0 && !envAdmin) {
         return res.status(400).json({ error: 'Minimal harus ada 1 akun dengan peran Admin.' });
       }
     }
 
     const nextHash = password.length > 0 ? hashPassword(password) : target.password_hash;
-    const [row] = (await db`
+    const [row] = await db`
       UPDATE admin_users SET
         email = ${email},
         role = ${role},
         password_hash = ${nextHash}
       WHERE id = ${req.params.id}
       RETURNING id, email, role, created_at
-    `) as Array<Record<string, unknown>>;
+    `;
     return res.json(adminUserFromRow(row));
   } catch (error) {
     return next(error);
@@ -1139,7 +1073,7 @@ api.put('/admin/users/:id', requireAdminRole, async (req, res, next) => {
 
 api.delete('/admin/users/:id', requireAdminRole, async (req, res, next) => {
   try {
-    const session = res.locals.session as SessionPayload;
+    const session = res.locals.session;
 
     if (!sql) {
       const idx = memoryAdminUsers.findIndex((user) => user.id === req.params.id);
@@ -1163,9 +1097,9 @@ api.delete('/admin/users/:id', requireAdminRole, async (req, res, next) => {
     }
 
     const db = await ensureDatabase();
-    const existingRows = (await db`
+    const existingRows = await db`
       SELECT id, email, role FROM admin_users WHERE id = ${req.params.id} LIMIT 1
-    `) as Array<{ id: string; email: string; role: string }>;
+    `;
     const target = existingRows[0];
     if (!target) return res.status(404).json({ error: 'Pengguna tidak ditemukan.' });
 
@@ -1173,9 +1107,9 @@ api.delete('/admin/users/:id', requireAdminRole, async (req, res, next) => {
       return res.status(400).json({ error: 'Tidak dapat menghapus akun yang sedang digunakan untuk login.' });
     }
     if (target.role === 'admin') {
-      const [{ count }] = (await db`
+      const [{ count }] = await db`
         SELECT COUNT(*)::int AS count FROM admin_users WHERE role = 'admin' AND id <> ${req.params.id}
-      `) as Array<{ count: number }>;
+      `;
       if (count === 0 && !getEnvAdmin()) {
         return res.status(400).json({ error: 'Minimal harus ada 1 akun Admin aktif.' });
       }
@@ -1240,7 +1174,7 @@ api.use((_req, res) => {
   res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
 });
 
-api.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) => {
+api.use((error, _req, res, _next) => {
   console.error('API request failed:', error);
   res.status(error.status || 500).json({
     error: error.status ? error.message : 'Terjadi kesalahan pada server.',
@@ -1248,5 +1182,12 @@ api.use((error: HttpError, _req: Request, res: Response, _next: NextFunction) =>
 });
 
 app.use('/api', api);
+
+app.use((error, _req, res, _next) => {
+  console.error('App request failed:', error);
+  res.status(error.status || 500).json({
+    error: error.status ? error.message : 'Terjadi kesalahan pada server.',
+  });
+});
 
 export default app;
