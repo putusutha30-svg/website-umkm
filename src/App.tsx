@@ -5,11 +5,21 @@ import { DEFAULT_STORE_WA, formatRupiah, type CartItem } from './utils/whatsapp'
 import { CatalogSection } from './components/CatalogSection';
 import { LocationSection } from './components/LocationSection';
 import { CartDrawer } from './components/CartDrawer';
+import AdminPage from './components/AdminPage';
 
 const STORAGE_WA_KEY = 'mama_bagas_store_wa';
 
-export function App() {
+interface Promo {
+  id: string;
+  title: string;
+  description: string;
+  discount: string;
+}
+
+function Storefront() {
   const [selectedCategory, setSelectedCategory] = useState<ProductCategory>('Semua');
+  const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  const [promos, setPromos] = useState<Promo[]>([]);
   const [cartQuantities, setCartQuantities] = useState<Record<string, number>>({});
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [storePhone, setStorePhone] = useState<string>(() => {
@@ -22,6 +32,32 @@ export function App() {
   });
 
   useEffect(() => {
+    fetch('/api/products')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Gagal memuat produk (${response.status}).`);
+        const loadedProducts = await response.json() as Product[];
+        setProducts(loadedProducts);
+        setCartQuantities((current) => Object.fromEntries(
+          loadedProducts
+            .filter((product) => product.stock > 0 && current[product.id] > 0)
+            .map((product) => [product.id, Math.min(current[product.id], product.stock)]),
+        ));
+      })
+      .catch((error: unknown) => console.error('Katalog menggunakan data lokal:', error));
+
+    fetch('/api/promos')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Gagal memuat promo (${response.status}).`);
+        setPromos(await response.json() as Promo[]);
+      })
+      .catch((error: unknown) => console.error('Promo tidak dapat dimuat:', error));
+
+    fetch('/api/track-view', { method: 'POST' })
+      .then((response) => {
+        if (!response.ok) throw new Error(`Kunjungan landing page gagal dicatat (${response.status}).`);
+      })
+      .catch((error: unknown) => console.error('Kunjungan landing page tidak tercatat:', error));
+
     const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
     let canonicalLink = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonicalLink) {
@@ -49,6 +85,7 @@ export function App() {
   }, [storePhone]);
 
   const handleAddProduct = (product: Product) => {
+    if (product.stock <= (cartQuantities[product.id] ?? 0)) return;
     setCartQuantities((prev) => ({
       ...prev,
       [product.id]: (prev[product.id] ?? 0) + 1,
@@ -57,7 +94,9 @@ export function App() {
 
   const handleUpdateQty = (productId: string, delta: number) => {
     setCartQuantities((prev) => {
-      const nextQty = (prev[productId] ?? 0) + delta;
+      const product = products.find((item) => item.id === productId);
+      if (!product) return prev;
+      const nextQty = Math.min(product.stock, (prev[productId] ?? 0) + delta);
       if (nextQty <= 0) {
         const next = { ...prev };
         delete next[productId];
@@ -80,6 +119,7 @@ export function App() {
   };
 
   const handleQuickOrder = (product: Product) => {
+    if (product.stock <= 0) return;
     setCartQuantities((prev) => ({
       ...prev,
       [product.id]: prev[product.id] ? prev[product.id] : 1,
@@ -88,11 +128,11 @@ export function App() {
   };
 
   const cartItems: CartItem[] = useMemo(() => {
-    return PRODUCTS.filter((p) => (cartQuantities[p.id] ?? 0) > 0).map((product) => ({
+    return products.filter((p) => (cartQuantities[p.id] ?? 0) > 0).map((product) => ({
       product,
       quantity: cartQuantities[product.id],
     }));
-  }, [cartQuantities]);
+  }, [cartQuantities, products]);
 
   const totalItems = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
@@ -143,7 +183,25 @@ export function App() {
       </header>
 
       <main>
+        {promos.length > 0 && (
+          <section aria-label="Promo aktif" className="bg-[#FFF7ED] py-4">
+            <div className="mx-auto flex max-w-6xl flex-wrap gap-3 px-4 sm:px-6 lg:px-8">
+              {promos.map((promo) => (
+                <article key={promo.id} className="flex min-w-[240px] flex-1 items-center gap-3 rounded-xl border border-[#FED7AA] bg-white p-4">
+                  <span className="rounded-lg bg-[#C8102E] px-3 py-2 text-sm font-bold text-white">
+                    {promo.discount || 'PROMO'}
+                  </span>
+                  <div>
+                    <h2 className="font-bold text-[#14171A]">{promo.title}</h2>
+                    {promo.description && <p className="text-sm text-[#525C66]">{promo.description}</p>}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
         <CatalogSection
+          products={products}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
           cartQuantities={cartQuantities}
@@ -159,8 +217,9 @@ export function App() {
         />
       </main>
 
-      <footer className="border-t border-[#E4E7EC] bg-white py-5 text-center text-xs text-[#525C66]">
-        Toko Mama Bagas · Air Mineral Kemasan, Isi Ulang &amp; Gas Elpiji 3 kg
+      <footer className="flex flex-wrap items-center justify-center gap-2 border-t border-[#E4E7EC] bg-white py-5 text-xs text-[#525C66]">
+        <span>Toko Mama Bagas · Air Mineral Kemasan, Isi Ulang &amp; Gas Elpiji 3 kg</span>
+        <a href="/admin" className="text-[#7F8994] underline-offset-2 hover:underline">Admin</a>
       </footer>
 
       {/* Compact Mobile Bottom Bar (shown only when cart has items) */}
@@ -192,6 +251,10 @@ export function App() {
       />
     </div>
   );
+}
+
+export function App() {
+  return window.location.pathname.startsWith('/admin') ? <AdminPage /> : <Storefront />;
 }
 
 export default App;

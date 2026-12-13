@@ -19,11 +19,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onQuickOrder,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const soldOut = product.stock <= 0;
 
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-xl border border-[#E4E7EC] bg-white transition-all duration-150 hover:border-[#CBD5E1] hover:shadow-sm">
       {/* Foto Produk */}
-      <div className="aspect-[4/3] w-full overflow-hidden bg-[#F5F6F8]">
+      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#F5F6F8]">
         {!imgError ? (
           <img
             src={product.image}
@@ -31,7 +32,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             loading="lazy"
             referrerPolicy="no-referrer"
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover"
+            className={`h-full w-full object-cover ${soldOut ? 'grayscale' : ''}`}
           />
         ) : (
           <div className="flex h-full w-full flex-col items-center justify-center bg-[#F5F6F8] p-4 text-center">
@@ -41,6 +42,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </span>
           </div>
         )}
+        {soldOut && (
+          <span className="absolute inset-0 flex items-center justify-center bg-black/25 text-sm font-bold text-white">
+            Stok Habis
+          </span>
+        )}
       </div>
 
       {/* Nama & Harga */}
@@ -49,6 +55,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {product.name}
         </h3>
         <p className="mt-0.5 text-xs text-[#525C66]">{product.packInfo}</p>
+        <p className={`mt-1 text-xs font-semibold ${soldOut ? 'text-[#C8102E]' : 'text-[#525C66]'}`}>
+          {soldOut ? 'Stok habis' : `Stok: ${product.stock}`}
+        </p>
 
         <div className="mt-auto flex items-center justify-between gap-2 pt-3">
           <span className="tabular-nums text-base font-extrabold text-[#14171A] sm:text-lg">
@@ -58,7 +67,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             {quantity === 0 ? (
               <>
-                <button
+                {!soldOut && <button
                   type="button"
                   onClick={() => onQuickOrder(product)}
                   title={`Pesan ${product.name} via WhatsApp`}
@@ -66,14 +75,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E4E7EC] bg-white text-[#15803D] transition-colors hover:border-[#15803D] hover:bg-[#15803D]/5 cursor-pointer"
                 >
                   <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                </button>
+                </button>}
                 <button
                   type="button"
                   onClick={() => onAdd(product)}
-                  className="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-[#C8102E] px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#A60D26] cursor-pointer"
+                  disabled={soldOut}
+                  className="inline-flex h-9 items-center justify-center gap-1 rounded-lg bg-[#C8102E] px-3 text-xs font-semibold text-white whitespace-nowrap transition-colors hover:bg-[#A60D26] disabled:cursor-not-allowed disabled:bg-[#98A2B3] cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Tambah</span>
+                  {soldOut ? <span>Habis</span> : <><Plus className="h-3.5 w-3.5" aria-hidden="true" /><span>Tambah</span></>}
                 </button>
               </>
             ) : (
@@ -92,8 +101,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 <button
                   type="button"
                   onClick={() => onUpdateQty(product.id, 1)}
+                  disabled={quantity >= product.stock}
                   aria-label={`Tambah jumlah ${product.name}`}
-                  className="inline-flex h-9 w-8 items-center justify-center text-[#C8102E] hover:bg-[#C8102E]/10 rounded-r-lg cursor-pointer"
+                  className="inline-flex h-9 w-8 items-center justify-center text-[#C8102E] hover:bg-[#C8102E]/10 rounded-r-lg disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>

@@ -2,13 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import {
   CATEGORIES,
-  PRODUCTS,
   type Product,
   type ProductCategory,
 } from '../data/products';
 import { ProductCard } from './ProductCard';
 
 interface CatalogSectionProps {
+  products: Product[];
   selectedCategory: ProductCategory;
   onSelectCategory: (category: ProductCategory) => void;
   cartQuantities: Record<string, number>;
@@ -20,6 +20,7 @@ interface CatalogSectionProps {
 type SortOption = 'default' | 'price-asc' | 'price-desc';
 
 export const CatalogSection: React.FC<CatalogSectionProps> = ({
+  products,
   selectedCategory,
   onSelectCategory,
   cartQuantities,
@@ -32,21 +33,21 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
   const categoryCounts = useMemo(() => {
     const counts: Record<ProductCategory, number> = {
-      Semua: PRODUCTS.length,
+      Semua: products.length,
       'Galon & Isi Ulang': 0,
       'Botol Dus': 0,
       'Air Gelas': 0,
       'Gas Elpiji': 0,
     };
-    PRODUCTS.forEach((p) => {
+    products.forEach((p) => {
       counts[p.category] += 1;
     });
     return counts;
-  }, []);
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = PRODUCTS.filter((item) => {
+    const list = products.filter((item) => {
       const matchesCategory =
         selectedCategory === 'Semua' || item.category === selectedCategory;
       const matchesSearch =
@@ -65,7 +66,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       return [...list].sort((a, b) => b.price - a.price);
     }
     return list;
-  }, [selectedCategory, searchQuery, sortBy]);
+  }, [products, selectedCategory, searchQuery, sortBy]);
 
   const handleResetFilters = () => {
     setSearchQuery('');
