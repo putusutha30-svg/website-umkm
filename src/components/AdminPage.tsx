@@ -160,9 +160,20 @@ export default function AdminPage({ onNavigate }: AdminPageProps) {
         },
       });
       if (response.status === 204) return undefined as T;
-      const payload = (await response.json()) as { error?: string } & T;
+      const rawText = await response.text();
+      let payload: ({ error?: string } & T) | null = null;
+      if (rawText) {
+        try {
+          payload = JSON.parse(rawText) as { error?: string } & T;
+        } catch {
+          payload = null;
+        }
+      }
       if (!response.ok) {
-        throw new Error(payload.error || `Permintaan gagal (${response.status}).`);
+        throw new Error(payload?.error || `Permintaan gagal (${response.status}).`);
+      }
+      if (!payload) {
+        throw new Error('Respons server tidak valid.');
       }
       return payload;
     },
