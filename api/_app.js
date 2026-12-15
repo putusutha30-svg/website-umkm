@@ -171,11 +171,14 @@ async function ensureDatabase() {
       }
 
       if (!getEnvAdmin()) {
-        await dbClient`
-          INSERT INTO admin_users (id, email, password_hash, role)
-          VALUES ('demo-admin', ${DEMO_ADMIN_EMAIL}, ${DEMO_ADMIN_PASSWORD_HASH}, 'admin')
-          ON CONFLICT (email) DO NOTHING
-        `;
+        const [{ count: adminCount }] = await dbClient`SELECT COUNT(*)::int AS count FROM admin_users`;
+        if (adminCount === 0) {
+          await dbClient`
+            INSERT INTO admin_users (id, email, password_hash, role)
+            VALUES ('demo-admin', ${DEMO_ADMIN_EMAIL}, ${DEMO_ADMIN_PASSWORD_HASH}, 'admin')
+            ON CONFLICT DO NOTHING
+          `;
+        }
       }
     })().catch((error) => {
       databaseReady = undefined;

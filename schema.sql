@@ -61,7 +61,7 @@ VALUES (
   'b77836aed9cebdea357ff5e96dc1b687:b8edee848293c4a6e8a62c1c91849c2f063814617523e4349aa042feee08e07474f975074feaac33ca0fc2091c3f43152a7ab4b7d11440e950e9d8a482a47f26',
   'admin'
 )
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- Data awal 18 produk Toko Mama Bagas (menggunakan gambar dari public/ & gambar default public/products/)
 INSERT INTO products (
