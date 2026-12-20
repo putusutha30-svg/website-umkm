@@ -1,22 +1,17 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
-  Check,
   Clock,
   ExternalLink,
   MapPin,
   MessageCircle,
-  Pencil,
-  Phone,
 } from 'lucide-react';
 import { buildWhatsAppUrl, DEFAULT_STORE_WA } from '../utils/whatsapp';
 
 interface LocationSectionProps {
   storePhone: string;
-  onChangeStorePhone: (val: string) => void;
   onOpenCart: () => void;
 }
 
-const STORAGE_ADDRESS_NOTE_KEY = 'mama_bagas_address_note_v1';
 const DEFAULT_STORE_ADDRESS = 'Bagas Cell, Perum Bulak Kapal Permai';
 const STORE_MAPS_URL =
   'https://www.google.com/maps?mstk=AUtExfD0AbPbzi4AlpdL-swweEAkdUm9PA7rnc1eT5P4dJbCyqfiaSM5Jq_jozm3fRRbguyOXN6Ay6sjiWKB5K0raESqRU85v-lLFof34mXiJL1XibtbcWDMwYJrPoqRXBgE4hPfUO_8-KxtRrnxtPDTZ5Ih95mHP5M&hl=id&pvq=Cg0vZy8xMWI1cXd2ZzFuSh1iYWdhcyBjZWxsIGJ1bGFrIGthcGFsIHBlcm1haYABAQ&fvr=1&vet=10CAAQoqAOahcKEwiY7rKShM6YAxUAAAAAHQAAAAAQCg..i&cs=0&um=1&ie=UTF-8&fb=1&gl=id&sa=X&ftid=0x2e698e610de247bf:0x6339e1229cd73378';
@@ -25,40 +20,8 @@ const STORE_MAPS_EMBED_URL =
 
 export const LocationSection: React.FC<LocationSectionProps> = ({
   storePhone,
-  onChangeStorePhone,
   onOpenCart,
 }) => {
-  const [customAddress, setCustomAddress] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem(STORAGE_ADDRESS_NOTE_KEY) ?? '';
-    } catch {
-      return '';
-    }
-  });
-  const [editingAddress, setEditingAddress] = useState(false);
-  const [draftAddress, setDraftAddress] = useState(customAddress);
-  const [editingPhone, setEditingPhone] = useState(false);
-  const [draftPhone, setDraftPhone] = useState(storePhone);
-
-  const handleSaveAddress = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = draftAddress.trim();
-    setCustomAddress(cleaned);
-    try {
-      window.localStorage.setItem(STORAGE_ADDRESS_NOTE_KEY, cleaned);
-    } catch {
-      // Ignore storage errors
-    }
-    setEditingAddress(false);
-  };
-
-  const handleSavePhone = (e: React.FormEvent) => {
-    e.preventDefault();
-    onChangeStorePhone(draftPhone.trim() || DEFAULT_STORE_WA);
-    setEditingPhone(false);
-  };
-
-  const displayedAddress = customAddress || DEFAULT_STORE_ADDRESS;
   const activePhone = storePhone.trim() || DEFAULT_STORE_WA;
 
   const chatWaHref = buildWhatsAppUrl(
@@ -87,123 +50,26 @@ export const LocationSection: React.FC<LocationSectionProps> = ({
             <div className="divide-y divide-[#E4E7EC]">
               {/* Alamat */}
               <div className="pb-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
-                    <MapPin
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="text-xs font-semibold text-[#525C66]">Alamat Toko</p>
-                      {!editingAddress ? (
-                        <div>
-                          <p className="mt-1 text-sm font-medium leading-relaxed text-[#14171A]">
-                            {displayedAddress}
-                          </p>
-                          <a
-                            href={STORE_MAPS_URL}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#C8102E] hover:underline"
-                          >
-                            <span>Buka di Google Maps</span>
-                            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                          </a>
-                        </div>
-                      ) : (
-                        <form onSubmit={handleSaveAddress} className="mt-1.5 space-y-2">
-                          <textarea
-                            rows={2}
-                            value={draftAddress}
-                            onChange={(e) => setDraftAddress(e.target.value)}
-                            placeholder="Tulis alamat lengkap Toko Mama Bagas..."
-                            className="w-full rounded-md border border-[#D0D5DD] bg-white px-2.5 py-1.5 text-sm text-[#14171A] focus:border-[#C8102E] focus:outline-none"
-                          />
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="submit"
-                              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#14171A] px-3 text-xs font-semibold text-white hover:bg-[#C8102E] cursor-pointer"
-                            >
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Simpan</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEditingAddress(false)}
-                              className="inline-flex h-8 items-center rounded-md border border-[#D0D5DD] bg-white px-2.5 text-xs font-medium text-[#4E5863] cursor-pointer"
-                            >
-                              Batal
-                            </button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
-                  </div>
-                  {!editingAddress && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraftAddress(customAddress || DEFAULT_STORE_ADDRESS);
-                        setEditingAddress(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#525C66] hover:bg-white hover:text-[#14171A] cursor-pointer"
+                <div className="flex items-start gap-2.5">
+                  <MapPin
+                    className="mt-0.5 h-4 w-4 shrink-0 text-[#C8102E]"
+                    aria-hidden="true"
+                  />
+                  <div>
+                    <p className="text-xs font-semibold text-[#525C66]">Alamat Toko</p>
+                    <p className="mt-1 text-sm font-medium leading-relaxed text-[#14171A]">
+                      {DEFAULT_STORE_ADDRESS}
+                    </p>
+                    <a
+                      href={STORE_MAPS_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-[#C8102E] hover:underline"
                     >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      <span>Ubah</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Kontak WhatsApp */}
-              <div className="py-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-start gap-2.5">
-                    <Phone
-                      className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]"
-                      aria-hidden="true"
-                    />
-                    <div>
-                      <p className="text-xs font-semibold text-[#525C66]">
-                        Kontak WhatsApp
-                      </p>
-                      {!editingPhone ? (
-                        <p className="mt-1 tabular-nums text-sm font-bold text-[#14171A]">
-                          {activePhone}
-                        </p>
-                      ) : (
-                        <form onSubmit={handleSavePhone} className="mt-1.5 flex items-center gap-2">
-                          <input
-                            type="tel"
-                            value={draftPhone}
-                            onChange={(e) => setDraftPhone(e.target.value)}
-                            placeholder={DEFAULT_STORE_WA}
-                            className="h-8 w-40 rounded-md border border-[#D0D5DD] bg-white px-2.5 text-sm text-[#14171A] tabular-nums focus:border-[#C8102E] focus:outline-none"
-                          />
-                          <button
-                            type="submit"
-                            className="inline-flex h-8 items-center gap-1 rounded-md bg-[#14171A] px-2.5 text-xs font-semibold text-white hover:bg-[#C8102E] cursor-pointer"
-                          >
-                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Simpan</span>
-                          </button>
-                        </form>
-                      )}
-                    </div>
+                      <span>Buka di Google Maps</span>
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
                   </div>
-                  {!editingPhone && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraftPhone(activePhone);
-                        setEditingPhone(true);
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded px-2 py-1 text-xs font-medium text-[#525C66] hover:bg-white hover:text-[#14171A] cursor-pointer"
-                    >
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
-                      <span>Ubah</span>
-                    </button>
-                  )}
                 </div>
               </div>
 

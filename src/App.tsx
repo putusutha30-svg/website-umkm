@@ -216,7 +216,6 @@ function Storefront({ onNavigate }: StorefrontProps) {
 
         <LocationSection
           storePhone={storePhone}
-          onChangeStorePhone={setStorePhone}
           onOpenCart={() => setDrawerOpen(true)}
         />
       </main>

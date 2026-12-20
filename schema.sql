@@ -50,17 +50,24 @@ CREATE TABLE IF NOT EXISTS admin_users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
--- 1 Akun Demo Admin (password disimpan dalam format hash scrypt salted, bukan plaintext)
--- Email demo    : admin@tokomamabagas.com
--- Password demo : MamaBagas2026!
--- Catatan       : Untuk produksi, atur ADMIN_EMAIL & ADMIN_PASSWORD di environment server.
+-- Akun Admin awal (password disimpan dalam format hash scrypt salted, bukan plaintext)
+-- Akun 1 -> Email: admin@tokomamabagas.com | Password: MamaBagas2026!
+-- Akun 2 -> Email: owner@tokomamabagas.com | Password: OwnerBagas2026!
+-- Catatan: Untuk produksi, atur ADMIN_EMAIL & ADMIN_PASSWORD di environment server.
 INSERT INTO admin_users (id, email, password_hash, role)
-VALUES (
-  'demo-admin',
-  'admin@tokomamabagas.com',
-  'b77836aed9cebdea357ff5e96dc1b687:b8edee848293c4a6e8a62c1c91849c2f063814617523e4349aa042feee08e07474f975074feaac33ca0fc2091c3f43152a7ab4b7d11440e950e9d8a482a47f26',
-  'admin'
-)
+VALUES
+  (
+    'demo-admin',
+    'admin@tokomamabagas.com',
+    'b77836aed9cebdea357ff5e96dc1b687:b8edee848293c4a6e8a62c1c91849c2f063814617523e4349aa042feee08e07474f975074feaac33ca0fc2091c3f43152a7ab4b7d11440e950e9d8a482a47f26',
+    'admin'
+  ),
+  (
+    'admin-owner',
+    'owner@tokomamabagas.com',
+    'cc95c1956e7e5aa23bec186196e3352e:981c465e712d7dd5104ea60bc95920487ded700707e20bee3db2082674f28547f1f6d5ee141163767aec59000a41ce1372fb59aa7f100d099f8b8933c4854995',
+    'admin'
+  )
 ON CONFLICT DO NOTHING;
 
 -- Data awal 18 produk Toko Mama Bagas (menggunakan gambar dari public/ & gambar default public/products/)
